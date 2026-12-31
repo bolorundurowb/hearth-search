@@ -1,0 +1,69 @@
+using HearthSearch.Core.Persistence;
+using HearthSearch.Infrastructure.Persistence;
+using Xunit;
+
+namespace HearthSearch.IntegrationTests;
+
+public sealed class DatabaseSchemaTests : IDisposable
+{
+    private readonly string directory = Directory.CreateTempSubdirectory("hearth-schema-").FullName;
+    private string DatabasePath => Path.Combine(directory, "hearth.db");
+
+    [Fact]
+    public void MigrationIsIdempotentAndCreatesAllTables()
+    {
+        SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken);
+        SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken);
+        using var connection = DatabaseConnection.Open(DatabasePath);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name";
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read())
+            names.Add(reader.GetString(0));
+
+        foreach (string table in new[] { "documents", "crawl_frontier", "crawl_jobs", "links",
+            "media", "index_changes", "search_authority", "query_events", "schema_migrations" })
+            Assert.Contains(table, names);
+        reader.Close();
+        command.CommandText = "SELECT COUNT(*) FROM schema_migrations";
+        Assert.Equal(1L, Convert.ToInt64(command.ExecuteScalar()));
+    }
+
+    [Fact]
+    public void MigrationRejectsChangedChecksum()
+    {
+        SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken);
+        using (var connection = DatabaseConnection.Open(DatabasePath))
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "UPDATE schema_migrations SET checksum = 'changed'";
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Throws<InvalidOperationException>(() => SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void DocumentUpsertBindsTextAndAtomicallyRecordsNewVersions()
+    {
+        SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken);
+        var storage = new DocumentStorage(DatabasePath);
+        var document = new StoredDocument("doc", "https://example.org/'", "example.org",
+            "Title", "'); DROP TABLE documents; --", "hash", 1, 100, 100);
+        Assert.True(storage.Upsert(document, TestContext.Current.CancellationToken));
+        Assert.False(storage.Upsert(document, TestContext.Current.CancellationToken));
+        var updated = document with { Version = 2, Body = "updated" };
+        Assert.True(storage.Upsert(updated, TestContext.Current.CancellationToken));
+        Assert.False(storage.Upsert(document, TestContext.Current.CancellationToken));
+        Assert.Equal(updated, storage.FindByUrl(document.CanonicalUrl, TestContext.Current.CancellationToken));
+        Assert.Null(storage.FindByUrl("' OR 1=1 --", TestContext.Current.CancellationToken));
+
+        using var connection = DatabaseConnection.Open(DatabasePath);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM index_changes";
+        Assert.Equal(2L, Convert.ToInt64(command.ExecuteScalar()));
+    }
+
+    public void Dispose() => Directory.Delete(directory, recursive: true);
+}

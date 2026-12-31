@@ -23,3 +23,4 @@ Distinguish implemented behavior from proposed work. Link related documents and 
 ## Features
 
 - [Solution scaffold and liveness](features/solution-scaffold.md)
+- [Database schema and migrations](features/database-schema.md)

@@ -120,6 +120,8 @@ Each database work item owns its connection and transaction on its worker thread
 
 ### Logical schema
 
+The [database schema and migrations feature](docs/features/database-schema.md) implements the initial schema. Turso requires an exclusive transaction for schema DDL; ordinary data writes use concurrent transactions.
+
 | Table | Key data and access pattern |
 |---|---|
 | documents | ID, unique canonical URL, host, content and metadata, fetch timestamps, content hash, version, policy state |

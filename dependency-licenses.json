@@ -100,5 +100,23 @@
     "version": "4.0.3",
     "license": "Apache-2.0",
     "contentHash": "lDvNs5exa8rBdWXX/wdapPTp81SNCvUarXC5iXzr1qvO168+Sx/Ytrk9VSLbSD3Y9KNK8PcOjMl1q7JfCoo3LQ=="
+  },
+  {
+    "id": "Turso.Data.Sqlite.Provider",
+    "version": "0.8.3",
+    "license": "MIT",
+    "contentHash": "7cHhYUVAy1uOkrubjpU9Qs7F3FKKex86rrZ6YCwLl8FBvsICHdG91e7C6y1WUixZV2MO7gjazp2K4RXei1HGuw=="
+  },
+  {
+    "id": "Turso.Data.Common",
+    "version": "0.8.3",
+    "license": "MIT",
+    "contentHash": "fBwAa7JZYMhNYcdVUT8l433z+HunL3jY7QYJvxS1VeWjltU2Ag6Utez+YYYhQfOMBKPfZeTxiB7S3qLDfpk9aQ=="
+  },
+  {
+    "id": "Turso.Data.Native",
+    "version": "0.8.3",
+    "license": "MIT",
+    "contentHash": "Wt4LuiItDUzvc2pu7+/+SDaqLWwetNAU9cZ4Xr51vjkXfdTtsY/tVdsG1Y6IjdFh2QCNiK99Qr8XAEx544hNeg=="
   }
 ]
