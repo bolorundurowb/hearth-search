@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HearthSearch.Api/HearthSearch.Api.csproj" />
+    <Project Path="src/HearthSearch.Core/HearthSearch.Core.csproj" />
+    <Project Path="src/HearthSearch.Crawling/HearthSearch.Crawling.csproj" />
+    <Project Path="src/HearthSearch.Indexing/HearthSearch.Indexing.csproj" />
+    <Project Path="src/HearthSearch.Infrastructure/HearthSearch.Infrastructure.csproj" />
+    <Project Path="src/HearthSearch.Search/HearthSearch.Search.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HearthSearch.Benchmarks/HearthSearch.Benchmarks.csproj" />
+    <Project Path="tests/HearthSearch.IntegrationTests/HearthSearch.IntegrationTests.csproj" />
+    <Project Path="tests/HearthSearch.UnitTests/HearthSearch.UnitTests.csproj" />
+  </Folder>
+</Solution>

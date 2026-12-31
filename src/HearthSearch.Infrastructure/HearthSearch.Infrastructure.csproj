@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../HearthSearch.Core/HearthSearch.Core.csproj" />
+  </ItemGroup>
+</Project>
