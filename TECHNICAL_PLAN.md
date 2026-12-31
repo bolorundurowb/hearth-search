@@ -46,7 +46,7 @@ Use the supplied stylesheet as the starting point for theme implementation. Appl
 
 Build a performance-oriented C# successor to GhostSearch on .NET 10. Retain the browser experience and search capabilities while replacing the persistence and retrieval architecture. Support continuous crawling, indexing and searching within a single deployable application. Hearth Search is the selected project name. Trademark and domain availability have not been checked.
 
-The source assessment uses the public repository README and file inventory. Individual Python files were inaccessible during review, so the first implementation milestone must inventory the actual schema, routes, ranking logic, licenses and dependencies.
+The [Phase 0 source audit](docs/phase-0/ghostsearch-audit.md) inventories the upstream schema, routes, ranking logic and dependencies. GhostSearch has no declared license. Hearth Search will implement the required behavior independently unless compatible reuse permission is established.
 
 ### Architectural decisions
 
@@ -180,7 +180,7 @@ Support local-only, live-only and blended modes. Normalize URLs and deduplicate,
 
 ## 8. Web API and frontend
 
-Serve the existing HTML/CSS/JS from ASP.NET Core after license and source review. Rebrand to Hearth Search and use the supplied icon. Preserve existing search response fields and route compatibility. Proposed routes, subject to source inventory:
+Build an independent HTML/CSS/JS frontend served by ASP.NET Core, using Hearth Search branding and the supplied icon. Preserve existing search response fields and route compatibility. Proposed routes, subject to source inventory:
 
 | Method | Route | Purpose |
 |---|---|---|
