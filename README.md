@@ -36,7 +36,7 @@ dotnet build HearthSearch.slnx --configuration Release --no-restore
 dotnet test --solution HearthSearch.slnx --configuration Release --no-build --no-restore
 ```
 
-The solution has six application projects under `src/` and separate unit, integration and benchmark projects under `tests/`. The tests enforce the project-reference boundaries and exercise the HTTP liveness endpoint using a real local server.
+The solution has six application projects under `src/` and separate unit, integration and benchmark projects under `tests/`. The tests enforce the project-reference boundaries and exercise the HTTP health endpoints using a real local server.
 
 To run the API scaffold:
 
@@ -44,7 +44,33 @@ To run the API scaffold:
 dotnet run --project src/HearthSearch.Api -- --urls http://localhost:8080
 ```
 
-The process exposes `GET /health/live`. Dependency readiness will be implemented alongside persistence and indexing.
+The process exposes `GET /health/live` and `GET /health/ready`. Readiness currently has no dependency checks; database and index checks will be added with persistence and indexing. Logs are written to the console as JSON lines with their scopes included.
+
+### Configuration
+
+Settings are bound to typed options in `HearthSearch.Core.Configuration` and validated when the application starts, so an invalid value stops startup instead of failing later. Each configuration section can be set with an environment variable such as `Indexing__Path=/data/index`, or with a command-line argument such as `--Search:PageSize=25`. Keep secrets in environment variables or a secret store rather than in committed files.
+
+| Section | Setting | Starting value |
+|---|---|---:|
+| `Database` | `Path` | `data/hearth.db` |
+| | `BatchSize` | 100 |
+| | `MaximumBatchBytes` | 1048576 |
+| | `FlushInterval` | 250 ms |
+| `Indexing` | `Path` | `data/index` |
+| | `RefreshInterval` | 1 second |
+| | `CommitInterval` | 5 seconds |
+| `Crawling` | `GlobalFetchConcurrency` | 16 |
+| | `PerHostConcurrency` | 2 |
+| | `ParseWorkers` | min(4, logical CPU count) |
+| | `BoundedStageCapacity` | 256 |
+| | `RefreshInterval` | 30 days |
+| `Search` | `CandidateCount` | 200 |
+| | `PageSize` | 10 |
+| `Telemetry` | `ServiceName` | `hearth-search` |
+| | `OtlpEndpoint` | unset (recorded but not exported) |
+| | `SampleRatio` | 1.0 |
+
+OpenTelemetry traces and metrics cover ASP.NET Core, outgoing HTTP calls made through `IHttpClientFactory`, and the shared `HearthSearch` activity source and meter defined in Core. Telemetry is exported over OTLP only when `Telemetry__OtlpEndpoint` is set to an `http` or `https` endpoint. Log levels follow the standard `Logging` configuration section, for example `Logging__LogLevel__Default=Debug`.
 
 The benchmark project is an executable scaffold for future workloads. No performance measurements are available yet.
 
@@ -54,7 +80,7 @@ dotnet run --project tests/HearthSearch.Benchmarks --configuration Release
 
 ### Dependency reviews
 
-The application scaffold uses the .NET and ASP.NET Core shared frameworks (MIT). The locked NuGet dependencies are currently development-only test tooling. [Reviewed package versions and licenses](dependency-licenses.json) are checked in CI after a locked restore. The review includes direct and transitive packages, and validates package content hashes against the lock files.
+The application scaffold uses the .NET and ASP.NET Core shared frameworks (MIT). Its NuGet dependencies are `Microsoft.Extensions.Options` (MIT, used by the typed options in Core) and the OpenTelemetry packages (Apache-2.0, used by the API). The remaining locked NuGet dependencies are development-only test tooling. [Reviewed package versions and licenses](dependency-licenses.json) are checked in CI after a locked restore. The review includes direct and transitive packages, and validates package content hashes against the lock files. A package whose exact version has not been reviewed, whose hash has changed, or whose license is outside the permitted set (MIT, Apache-2.0, BSD-2-Clause or BSD-3-Clause) fails the check and must be resolved before merging.
 
 When changing dependencies, review the exact package's NuGet license metadata, license files, bundled native libraries and third-party notices before updating the review record. Preserve the required license texts and notices if distributing third-party material. Test tooling is restored separately and is excluded from application releases.
 

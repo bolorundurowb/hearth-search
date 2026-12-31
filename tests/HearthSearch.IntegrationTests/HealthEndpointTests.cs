@@ -9,8 +9,10 @@ namespace HearthSearch.IntegrationTests;
 
 public sealed class HealthEndpointTests
 {
-    [Fact]
-    public async Task LiveEndpointReportsHealthy()
+    [Theory]
+    [InlineData("/health/live")]
+    [InlineData("/health/ready")]
+    public async Task HealthEndpointReportsHealthy(string path)
     {
         await using var app = Program.BuildApplication(["--urls", "http://127.0.0.1:0"]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -19,7 +21,7 @@ public sealed class HealthEndpointTests
         var server = app.Services.GetRequiredService<IServer>();
         var address = Assert.Single(server.Features.Get<IServerAddressesFeature>()!.Addresses);
         using var client = new HttpClient { BaseAddress = new Uri(address) };
-        using var response = await client.GetAsync("/health/live", timeout.Token);
+        using var response = await client.GetAsync(path, timeout.Token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(timeout.Token));
