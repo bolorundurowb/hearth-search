@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Git object format
+        shell: bash
+        run: |
+          if [ "${#GITHUB_SHA}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore HearthSearch.slnx --locked-mode
+      - name: Verify dependency licenses
+        shell: pwsh
+        run: ./scripts/check-dependency-licenses.ps1
+      - run: dotnet build HearthSearch.slnx --configuration Release --no-restore
+      - run: dotnet test --solution HearthSearch.slnx --configuration Release --no-build --no-restore

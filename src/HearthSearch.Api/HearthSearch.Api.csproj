@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../HearthSearch.Core/HearthSearch.Core.csproj" />
+    <ProjectReference Include="../HearthSearch.Crawling/HearthSearch.Crawling.csproj" />
+    <ProjectReference Include="../HearthSearch.Infrastructure/HearthSearch.Infrastructure.csproj" />
+    <ProjectReference Include="../HearthSearch.Indexing/HearthSearch.Indexing.csproj" />
+    <ProjectReference Include="../HearthSearch.Search/HearthSearch.Search.csproj" />
+  </ItemGroup>
+</Project>
