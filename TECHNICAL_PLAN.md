@@ -154,7 +154,7 @@ For crawler access, validate allowed schemes and destinations, enforce configure
 
 ## 5. Dedicated search index
 
-Use Lucene.NET with a persistent index directory on fast local storage. Version 4.8 remains a beta release series, so pin and verify the chosen package on .NET 10 through compatibility and load tests. Use a long-lived writer and shared reader/searcher lifecycle. Let Lucene manage segments and merges. Configure explicit BM25Similarity and field-specific analyzers and boosts.
+Use Lucene.NET with a persistent index directory on fast local storage. Version 4.8 remains a beta release series. The [index schema and compatibility feature](docs/features/lucene-index-schema.md) pins 4.8.0-beta00018 and verifies it on .NET 10 with persistent-index tests and a synthetic 10,000-document workload. Use a long-lived writer and shared reader/searcher lifecycle. Let Lucene manage segments and merges. Configure explicit BM25Similarity and field-specific analyzers and boosts.
 
 Index document ID/version, normalized URL, host, file extension, title, headings, body, language, media metadata, PageRank and updated date. Store enough display data and snippet fields to avoid routine Turso reads during search. Use exact fields for filters and suitable numeric fields for rank signals.
 

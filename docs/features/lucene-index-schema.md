@@ -1,0 +1,71 @@
+# Lucene.NET index schema and compatibility
+
+Implements [issue 13](https://github.com/bolorundurowb/hearth-search/issues/13). The derived index uses Lucene.NET 4.8.0-beta00018 on .NET 10. Turso remains the authoritative store for document identity and content. The Core IndexedDocument and IndexedMedia records describe the index input and retrieved display data without a Lucene dependency.
+
+## Schema
+
+Schema and analyzer version 1 are persisted in Lucene commit metadata. A directory with missing or incompatible metadata is rejected so the caller can rebuild into another directory from the authoritative store. The current schema uses the following field names.
+
+| Field | Index representation | Stored data |
+| --- | --- | --- |
+| id | Exact term, sorted doc values | Stable document ID |
+| version | Int64 range, numeric doc values | Positive document version |
+| url | Exact canonical URL | URL for result display |
+| host | Exact lowercase IDN host | Host |
+| filetype | Exact lowercase extension without dot, derived from URL path | Extension |
+| title | Analyzed text | Title |
+| headings | Multi-valued analyzed text | Headings |
+| body | Analyzed text | Body for snippets |
+| language | Exact lowercase language code | Language |
+| media_kind | Multi-valued exact lowercase kind | |
+| media_url | Multi-valued exact URL | |
+| media_text | Multi-valued analyzed media title and alt text | |
+| media_metadata | | JSON per media item (kind, URL, title, alt text, dimensions) |
+| authority | Double range, double doc values | Nonnegative finite authority score |
+| updated_at | Int64 range, numeric doc values | Unix-millisecond update timestamp |
+
+Text fields use StandardAnalyzer with an empty stop-word set to preserve phrase terms across languages. Exact fields use keyword analysis and index their original normalized values as single terms. Both writer and each acquired searcher use explicit BM25Similarity with the Lucene defaults. The schema defines query-time weights of 3 for title, 2 for headings and 1 for body for the subsequent retrieval implementation. Media fields are document-scoped; item-level matching and SafeSearch are planned with media retrieval.
+
+## Lifecycle and integration
+
+The API registers one lazily constructed LuceneIndex singleton using IndexingOptions.Path (default data/index). The index opens an FSDirectory and owns a long-lived IndexWriter, analyzer and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
+
+Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. Callers materialize results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
+
+These are low-level indexing and search primitives. The durable outbox worker will enforce stale-version rejection, commit checkpoints and replay. Independent scheduled refresh/commit, bounded query admission, full generation switching, rebuild, endpoints and readiness checks are subsequent issues.
+
+## Dependency review
+
+The [pinned Lucene.NET package](https://www.nuget.org/packages/Lucene.Net/4.8.0-beta00018) and [analysis package](https://www.nuget.org/packages/Lucene.Net.Analysis.Common/4.8.0-beta00018) both target .NET 8 and compatible frameworks. The .NET 10 solution restores and executes the net8.0 assemblies.
+
+| Package | Exact version | License |
+| --- | --- | --- |
+| Lucene.Net | 4.8.0-beta00018 | Apache-2.0 |
+| Lucene.Net.Analysis.Common | 4.8.0-beta00018 | Apache-2.0 |
+| J2N | 2.1.0 | Apache-2.0 |
+| Microsoft.Extensions.Configuration.Abstractions | 8.0.0 (indexing project only) | MIT |
+
+The remaining resolved dependencies are already reviewed Microsoft.Extensions packages. The exact package manifests, packaged license and notice texts, and lock-file hashes were checked. The two Lucene packages contain identical license files and Apache notices. Retain [Lucene license and bundled source notices](../licenses/lucene-net-license.txt), [Apache notice](../licenses/lucene-net-notice.txt) and [J2N license](../licenses/j2n-license.txt) in distributions using these packages. Lucene's license file also records upstream Unicode, Python, BSD and MIT material and other notices; retain the complete file. No new native libraries are introduced. Full redistribution auditing remains a release requirement.
+
+## Verification and benchmark
+
+Integration tests use temporary persistent directories and cover exact filters, tokenized text, stored media, numeric range and sort fields, explicit BM25, commit/refresh behavior, rollback of uncommitted changes, reopening, reader snapshots during concurrent updates, foreign schema rejection and composition-root singleton registration.
+
+The Release build and all 37 tests passed on Windows x64. Reproduce the synthetic benchmark from the repository root:
+
+~~~sh
+dotnet run --project tests/HearthSearch.Benchmarks -c Release --no-build --no-restore -- --index
+~~~
+
+Windows x64, .NET 10.0.16, 20 logical processors, 10,000 synthetic documents with approximately 1 KiB bodies, one writer, one commit, one refresh, and 500 top-10 queries:
+
+| Metric | Result |
+| --- | ---: |
+| Indexed documents | 10,000 |
+| Ingestion including commit and refresh | 1.592 s |
+| Throughput | 6,279.7 documents/s |
+| Query p50 / p95 / p99 | 0.024 / 0.042 / 0.099 ms |
+| Index bytes | 854,326 |
+| Private process memory | 43,581,440 bytes |
+
+The synthetic corpus is highly repetitive and compresses well. Query measurements exercise direct Lucene term retrieval on a warm index without API, reranking, Turso or crawling. They are compatibility and foundation measurements; the mixed workload, relevance and Linux deployment validation are required later.

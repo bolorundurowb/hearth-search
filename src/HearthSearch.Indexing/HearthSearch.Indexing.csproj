@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Lucene.Net" Version="[4.8.0-beta00018]" />
+    <PackageReference Include="Lucene.Net.Analysis.Common" Version="[4.8.0-beta00018]" />
     <ProjectReference Include="../HearthSearch.Core/HearthSearch.Core.csproj" />
   </ItemGroup>
 </Project>
