@@ -109,6 +109,8 @@ Use embedded Turso Database as the authoritative data store, with the official `
 
 The embedded provider executes database calls synchronously. This is an accepted architectural trade-off. Keep the crawler, API and indexer asynchronous by submitting database work to independently bounded read and write queues serviced by dedicated database threads. Await queue admission and completion at the calling layer. Avoid executing blocking database work on request or general thread-pool threads. Start with four write workers and two read workers based on the experiment; measure and tune under the full application workload.
 
+The [transactional persistence feature](docs/features/transactional-persistence.md) implements bounded document read and write workers, atomic batches, conflict retries and repeatable fixture imports. Benchmarking shows significant full-schema writer contention and informs subsequent tuning.
+
 Each database work item owns its connection and transaction on its worker thread. Enable MVCC, use explicit `BEGIN CONCURRENT` for writes, and open a fresh non-pooled connection for each conflict retry. Retry the entire idempotent transaction with bounded backoff and jitter. Apply backpressure through both item and byte limits. Cancel queued work before execution and check cancellation between bounded operations and retry attempts. A running native call cannot be reliably interrupted, so keep operations small, allow active transactions to finish or roll back safely, and avoid acknowledging accepted work before a durable commit. Shut down by stopping admission, draining bounded work within the deadline and recovering outstanding durable work at restart.
 
 ### Proof of concept and implementation acceptance

@@ -1,6 +1,7 @@
 using HearthSearch.Api;
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Diagnostics;
+using HearthSearch.Core.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -8,15 +9,17 @@ using Xunit;
 
 namespace HearthSearch.IntegrationTests;
 
-public sealed class ApplicationConfigurationTests
+public sealed class ApplicationConfigurationTests : IDisposable
 {
+    private readonly string directory = Directory.CreateTempSubdirectory("hearth-configuration-").FullName;
+
     [Fact]
     public async Task OptionsAreBoundFromConfiguration()
     {
         await using var app = Program.BuildApplication(
         [
             "--urls", "http://127.0.0.1:0",
-            "--Database:Path=data/bound-test.db",
+            "--Database:Path", Path.Combine(directory, "bound-test.db"),
             "--Search:CandidateCount=500",
             "--Search:PageSize=25",
         ]);
@@ -27,7 +30,10 @@ public sealed class ApplicationConfigurationTests
         var search = app.Services.GetRequiredService<IOptions<SearchOptions>>().Value;
         var telemetry = app.Services.GetRequiredService<IOptions<TelemetryOptions>>().Value;
 
-        Assert.Equal("data/bound-test.db", database.Path);
+        Assert.Equal(Path.Combine(directory, "bound-test.db"), database.Path);
+        Assert.True(File.Exists(database.Path));
+        var storage = app.Services.GetRequiredService<IAsyncDocumentStorage>();
+        Assert.Null(await storage.FindByUrlAsync("https://example.org/", timeout.Token));
         Assert.Equal(500, search.CandidateCount);
         Assert.Equal(25, search.PageSize);
         Assert.Equal(new TelemetryOptions().ServiceName, telemetry.ServiceName);
@@ -39,6 +45,7 @@ public sealed class ApplicationConfigurationTests
         await using var app = Program.BuildApplication(
         [
             "--urls", "http://127.0.0.1:0",
+            "--Database:Path", Path.Combine(directory, "invalid.db"),
             "--Crawling:GlobalFetchConcurrency=4",
             "--Crawling:PerHostConcurrency=8",
         ]);
@@ -53,7 +60,7 @@ public sealed class ApplicationConfigurationTests
     [Fact]
     public async Task TelemetryRecordsHearthSearchActivities()
     {
-        await using var app = Program.BuildApplication(["--urls", "http://127.0.0.1:0"]);
+        await using var app = Program.BuildApplication(["--urls", "http://127.0.0.1:0", "--Database:Path", Path.Combine(directory, "hearth.db")]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await app.StartAsync(timeout.Token);
 
@@ -64,4 +71,6 @@ public sealed class ApplicationConfigurationTests
         Assert.NotNull(activity);
         Assert.True(activity.IsAllDataRequested);
     }
+
+    public void Dispose() => Directory.Delete(directory, recursive: true);
 }

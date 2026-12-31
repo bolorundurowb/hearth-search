@@ -24,11 +24,20 @@ public sealed class DatabaseOptions : IValidatableOptions
     /// </summary>
     public TimeSpan FlushInterval { get; set; } = TimeSpan.FromMilliseconds(250);
 
+    public int ReadWorkers { get; set; } = 2;
+    public int WriteWorkers { get; set; } = 4;
+    public int QueueCapacity { get; set; } = 16;
+
     public IEnumerable<string> Validate()
     {
         if (string.IsNullOrWhiteSpace(Path))
         {
             yield return "Database:Path must not be empty.";
+        }
+
+        if (ReadWorkers < 1 || WriteWorkers < 1 || QueueCapacity < 1)
+        {
+            yield return "Database worker counts and queue capacity must be positive.";
         }
 
         if (BatchSize < 1)

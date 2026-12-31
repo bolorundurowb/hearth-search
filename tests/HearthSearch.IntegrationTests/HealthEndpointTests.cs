@@ -7,14 +7,16 @@ using Xunit;
 
 namespace HearthSearch.IntegrationTests;
 
-public sealed class HealthEndpointTests
+public sealed class HealthEndpointTests : IDisposable
 {
+    private readonly string directory = Directory.CreateTempSubdirectory("hearth-health-").FullName;
+
     [Theory]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]
     public async Task HealthEndpointReportsHealthy(string path)
     {
-        await using var app = Program.BuildApplication(["--urls", "http://127.0.0.1:0"]);
+        await using var app = Program.BuildApplication(["--urls", "http://127.0.0.1:0", "--Database:Path", Path.Combine(directory, "hearth.db")]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await app.StartAsync(timeout.Token);
 
@@ -26,4 +28,6 @@ public sealed class HealthEndpointTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(timeout.Token));
     }
+
+    public void Dispose() => Directory.Delete(directory, recursive: true);
 }

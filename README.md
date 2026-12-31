@@ -8,7 +8,7 @@ A self-hosted web search and discovery engine designed for fast, continuous craw
 
 ## Project status
 
-Hearth Search is in early development. The architecture and visual identity are drafted, and the .NET 10 modular solution is scaffolded. Crawling, persistence, indexing, search and release images are forthcoming.
+Hearth Search is in early development. The architecture and visual identity are drafted, and the .NET 10 modular solution is scaffolded. The database schema, transactional document storage and fixture import are implemented. Crawling, indexing, search and release images are forthcoming.
 
 ## Planned capabilities
 
@@ -44,7 +44,7 @@ To run the API scaffold:
 dotnet run --project src/HearthSearch.Api -- --urls http://localhost:8080
 ```
 
-The process exposes `GET /health/live` and `GET /health/ready`. Readiness currently has no dependency checks; database and index checks will be added with persistence and indexing. Logs are written to the console as JSON lines with their scopes included.
+The process exposes `GET /health/live` and `GET /health/ready`. The database schema is initialized before the host starts serving requests. Readiness currently has no ongoing dependency checks; these will be added as the indexing and persistence services mature. Logs are written to the console as JSON lines with their scopes included.
 
 ### Configuration
 
@@ -56,6 +56,9 @@ Settings are bound to typed options in `HearthSearch.Core.Configuration` and val
 | | `BatchSize` | 100 |
 | | `MaximumBatchBytes` | 1048576 |
 | | `FlushInterval` | 250 ms |
+| | ReadWorkers | 2 |
+| | WriteWorkers | 4 |
+| | QueueCapacity | 16 |
 | `Indexing` | `Path` | `data/index` |
 | | `RefreshInterval` | 1 second |
 | | `CommitInterval` | 5 seconds |
@@ -72,7 +75,7 @@ Settings are bound to typed options in `HearthSearch.Core.Configuration` and val
 
 OpenTelemetry traces and metrics cover ASP.NET Core, outgoing HTTP calls made through `IHttpClientFactory`, and the shared `HearthSearch` activity source and meter defined in Core. Telemetry is exported over OTLP only when `Telemetry__OtlpEndpoint` is set to an `http` or `https` endpoint. Log levels follow the standard `Logging` configuration section, for example `Logging__LogLevel__Default=Debug`.
 
-The benchmark project is an executable scaffold for future workloads. No performance measurements are available yet.
+The benchmark project exercises bounded transactional document writes. See [transactional persistence](docs/features/transactional-persistence.md) for the workload and measured results.
 
 ```sh
 dotnet run --project tests/HearthSearch.Benchmarks --configuration Release
@@ -80,7 +83,7 @@ dotnet run --project tests/HearthSearch.Benchmarks --configuration Release
 
 ### Dependency reviews
 
-The application scaffold uses the .NET and ASP.NET Core shared frameworks (MIT). Its NuGet dependencies are `Microsoft.Extensions.Options` (MIT, used by the typed options in Core) and the OpenTelemetry packages (Apache-2.0, used by the API). The remaining locked NuGet dependencies are development-only test tooling. [Reviewed package versions and licenses](dependency-licenses.json) are checked in CI after a locked restore. The review includes direct and transitive packages, and validates package content hashes against the lock files. A package whose exact version has not been reviewed, whose hash has changed, or whose license is outside the permitted set (MIT, Apache-2.0, BSD-2-Clause or BSD-3-Clause) fails the check and must be resolved before merging.
+The application scaffold uses the .NET and ASP.NET Core shared frameworks (MIT). Its NuGet dependencies are `Microsoft.Extensions.Options` (MIT, used by the typed options in Core) and the OpenTelemetry packages (Apache-2.0, used by the API). Embedded Turso 0.8.3 (MIT) supplies authoritative persistence. The remaining locked NuGet dependencies are development-only test tooling. [Reviewed package versions and licenses](dependency-licenses.json) are checked in CI after a locked restore. The review includes direct and transitive packages, and validates package content hashes against the lock files. A package whose exact version has not been reviewed, whose hash has changed, or whose license is outside the permitted set (MIT, Apache-2.0, BSD-2-Clause or BSD-3-Clause) fails the check and must be resolved before merging.
 
 When changing dependencies, review the exact package's NuGet license metadata, license files, bundled native libraries and third-party notices before updating the review record. Preserve the required license texts and notices if distributing third-party material. Test tooling is restored separately and is excluded from application releases.
 

@@ -26,6 +26,6 @@ The Core document storage contract exposes URL lookup and version-aware upsert. 
 
 ## Operations and verification
 
-The migration and document operations are synchronous worker-level primitives. API startup integration, bounded worker queues, conflict retries and other repository operations are subsequent persistence work. Call the migration before workers begin and invoke document operations on dedicated database workers once those are available. No database access is added to request handlers by this change.
+The migration and document operations are synchronous worker-level primitives. API startup migration, bounded workers, conflict retries and batch imports are described in [transactional persistence and fixture import](transactional-persistence.md). Call synchronous operations only on dedicated database workers.
 
 Integration tests use temporary real Turso databases to verify schema creation, repeated migration, checksum mismatch rejection, parameter binding and version-aware document/outbox writes. The complete Release test suite passed on Windows x64. Linux deployment validation and native dependency redistribution review remain release requirements. See the [Turso feasibility study](../phase-0/turso-feasibility.md) for the verified package versions, licenses and native dependency review status.
