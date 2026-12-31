@@ -1,6 +1,8 @@
 using HearthSearch.Core.Configuration;
+using HearthSearch.Core.Crawling;
 using HearthSearch.Core.Diagnostics;
 using HearthSearch.Core.Persistence;
+using HearthSearch.Crawling;
 using HearthSearch.Infrastructure.Persistence;
 using HearthSearch.Indexing.Lucene;
 using Microsoft.AspNetCore.Builder;
@@ -34,6 +36,39 @@ public static class Program
             new AsyncDocumentStorage(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
         builder.Services.AddSingleton<LuceneIndex>(services =>
             new LuceneIndex(services.GetRequiredService<IOptions<IndexingOptions>>().Value));
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<ICrawlFrontier>(services => new AsyncCrawlFrontier(
+            services.GetRequiredService<IOptions<DatabaseOptions>>().Value,
+            services.GetRequiredService<IOptions<CrawlingOptions>>().Value,
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<IUrlNormalizer, UrlNormalizer>();
+        builder.Services.AddSingleton<IPageExtractor, AngleSharpPageExtractor>();
+        builder.Services.AddSingleton<DestinationValidator>(services =>
+            new DestinationValidator(services.GetRequiredService<IOptions<CrawlingOptions>>().Value));
+        builder.Services.AddSingleton<HostRateLimiter>(services => new HostRateLimiter(
+            services.GetRequiredService<IOptions<CrawlingOptions>>().Value,
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHttpClient("HearthSearch.Crawler")
+            .ConfigurePrimaryHttpMessageHandler(services =>
+            {
+                var validator = services.GetRequiredService<DestinationValidator>();
+                return new SocketsHttpHandler
+                {
+                    AllowAutoRedirect = false,
+                    ConnectCallback = validator.CreateConnectCallback(),
+                };
+            });
+        builder.Services.AddSingleton<RobotsPolicy>(services => new RobotsPolicy(
+            services.GetRequiredService<IHttpClientFactory>().CreateClient("HearthSearch.Crawler"),
+            services.GetRequiredService<IOptions<CrawlingOptions>>().Value,
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ICrawlFetcher>(services => new CrawlHttpFetcher(
+            services.GetRequiredService<IHttpClientFactory>().CreateClient("HearthSearch.Crawler"),
+            services.GetRequiredService<IOptions<CrawlingOptions>>().Value,
+            services.GetRequiredService<DestinationValidator>(),
+            services.GetRequiredService<RobotsPolicy>(),
+            services.GetRequiredService<HostRateLimiter>(),
+            services.GetRequiredService<TimeProvider>()));
         builder.Services.AddHealthChecks();
 
         var app = builder.Build();

@@ -258,6 +258,12 @@
     "contentHash": "Wt4LuiItDUzvc2pu7+/+SDaqLWwetNAU9cZ4Xr51vjkXfdTtsY/tVdsG1Y6IjdFh2QCNiK99Qr8XAEx544hNeg=="
   },
   {
+    "id": "AngleSharp",
+    "version": "1.11.4",
+    "license": "MIT",
+    "contentHash": "LYU+UxlKjeKNflWAum3Of3gyhvv5hZW8oXftKZhMlriHQ++7iqBS9vJx3rCVfayJWSyXPc3TqJYT0x79zPdT1w=="
+  },
+  {
     "id": "Lucene.Net",
     "version": "4.8.0-beta00018",
     "license": "Apache-2.0",

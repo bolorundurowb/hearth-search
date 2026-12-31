@@ -16,6 +16,12 @@ const int writers = 4;
 var directory = Directory.CreateTempSubdirectory("hearth-benchmark-");
 try
 {
+    if (args is ["frontier"])
+    {
+        await FrontierBenchmark.RunAsync(Path.Combine(directory.FullName, "hearth.db"));
+        return;
+    }
+
     var options = new DatabaseOptions { Path = Path.Combine(directory.FullName, "hearth.db") };
     SchemaMigrator.Migrate(options.Path);
     await using var storage = new AsyncDocumentStorage(options);
