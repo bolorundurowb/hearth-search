@@ -11,6 +11,11 @@
           "xunit.v3.mtp-v2": "[4.0.3]"
         }
       },
+      "AngleSharp": {
+        "type": "Transitive",
+        "resolved": "1.11.4",
+        "contentHash": "LYU+UxlKjeKNflWAum3Of3gyhvv5hZW8oXftKZhMlriHQ++7iqBS9vJx3rCVfayJWSyXPc3TqJYT0x79zPdT1w=="
+      },
       "Microsoft.ApplicationInsights": {
         "type": "Transitive",
         "resolved": "2.23.0",
@@ -377,6 +382,7 @@
       "hearthsearch.crawling": {
         "type": "Project",
         "dependencies": {
+          "AngleSharp": "[1.11.4, )",
           "HearthSearch.Core": "[1.0.0, )"
         }
       },

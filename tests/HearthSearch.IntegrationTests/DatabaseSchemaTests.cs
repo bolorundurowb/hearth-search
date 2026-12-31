@@ -27,7 +27,37 @@ public sealed class DatabaseSchemaTests : IDisposable
             Assert.Contains(table, names);
         reader.Close();
         command.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(1L, Convert.ToInt64(command.ExecuteScalar()));
+        Assert.Equal(2L, Convert.ToInt64(command.ExecuteScalar()));
+    }
+
+    [Fact]
+    public void MigrationUpgradesADatabaseCreatedWithOnlyTheInitialSchema()
+    {
+        SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken);
+        using (var connection = DatabaseConnection.Open(DatabasePath))
+        using (var command = connection.CreateCommand())
+        {
+            foreach (string statement in new[]
+            {
+                "DELETE FROM schema_migrations WHERE id = 2",
+                "DROP INDEX frontier_host",
+                "ALTER TABLE crawl_jobs DROP COLUMN accepted_urls",
+                "INSERT INTO crawl_jobs (id, seed_configuration, scope, limits, status) VALUES ('job', '', '', '', 'running')",
+            })
+            {
+                command.CommandText = statement;
+                command.ExecuteNonQuery();
+            }
+        }
+
+        SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken);
+
+        using var upgraded = DatabaseConnection.Open(DatabasePath);
+        using var query = upgraded.CreateCommand();
+        query.CommandText = "SELECT accepted_urls FROM crawl_jobs WHERE id = 'job'";
+        Assert.Equal(0L, Convert.ToInt64(query.ExecuteScalar()));
+        query.CommandText = "SELECT COUNT(*) FROM schema_migrations";
+        Assert.Equal(2L, Convert.ToInt64(query.ExecuteScalar()));
     }
 
     [Fact]
