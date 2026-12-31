@@ -9,3 +9,9 @@ public interface IDocumentStorage
     StoredDocument? FindByUrl(string canonicalUrl, CancellationToken cancellationToken);
     bool Upsert(StoredDocument document, CancellationToken cancellationToken);
 }
+
+public interface IAsyncDocumentStorage
+{
+    Task<StoredDocument?> FindByUrlAsync(string canonicalUrl, CancellationToken cancellationToken);
+    Task<int> UpsertBatchAsync(IReadOnlyList<StoredDocument> documents, CancellationToken cancellationToken);
+}

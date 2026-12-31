@@ -1,5 +1,7 @@
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Diagnostics;
+using HearthSearch.Core.Persistence;
+using HearthSearch.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +28,9 @@ public static class Program
         AddStructuredLogging(builder);
         AddApplicationOptions(builder);
         AddTelemetry(builder);
+        builder.Services.AddHostedService<DatabaseInitialization>();
+        builder.Services.AddSingleton<IAsyncDocumentStorage>(services =>
+            new AsyncDocumentStorage(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
         builder.Services.AddHealthChecks();
 
         var app = builder.Build();
