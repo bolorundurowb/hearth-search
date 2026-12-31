@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -5,6 +6,9 @@ namespace HearthSearch.Infrastructure.Persistence;
 
 public static class SchemaMigrator
 {
+    // Append new migrations. Applied statements are verified by checksum and must not change.
+    private static readonly string[][] Migrations = [InitialSchema.Statements, FrontierSchedulingSchema.Statements];
+
     public static void Migrate(string path, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -25,34 +29,21 @@ public static class SchemaMigrator
                     applied_at INTEGER NOT NULL
                 )
                 """);
-            var checksum = Convert.ToHexString(SHA256.HashData(
-                Encoding.UTF8.GetBytes(string.Join("\n", InitialSchema.Statements).Replace("\r\n", "\n"))));
 
-            using (var history = DatabaseConnection.Command(connection,
-                "SELECT id, checksum FROM schema_migrations ORDER BY id"))
-            using (var reader = history.ExecuteReader())
+            for (int index = VerifyHistory(connection); index < Migrations.Length; index++)
             {
-                if (reader.Read())
+                foreach (var statement in Migrations[index])
                 {
-                    if (reader.GetInt64(0) != 1 || reader.GetString(1) != checksum || reader.Read())
-                        throw new InvalidOperationException("Migration history does not match the supported schema.");
-
                     cancellationToken.ThrowIfCancellationRequested();
-                    reader.Close();
-                    DatabaseConnection.Execute(connection, "COMMIT");
-                    return;
+                    DatabaseConnection.Execute(connection, statement);
                 }
+
+                DatabaseConnection.Execute(connection,
+                    "INSERT INTO schema_migrations VALUES ($id, $checksum, $applied)",
+                    ("$id", index + 1), ("$checksum", Checksum(Migrations[index])),
+                    ("$applied", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
             }
 
-            foreach (var statement in InitialSchema.Statements)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                DatabaseConnection.Execute(connection, statement);
-            }
-
-            DatabaseConnection.Execute(connection,
-                "INSERT INTO schema_migrations VALUES (1, $checksum, $applied)",
-                ("$checksum", checksum), ("$applied", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
             cancellationToken.ThrowIfCancellationRequested();
             DatabaseConnection.Execute(connection, "COMMIT");
         }
@@ -62,4 +53,25 @@ public static class SchemaMigrator
             throw;
         }
     }
+
+    private static int VerifyHistory(DbConnection connection)
+    {
+        using var history = DatabaseConnection.Command(connection,
+            "SELECT id, checksum FROM schema_migrations ORDER BY id");
+        using var reader = history.ExecuteReader();
+        int applied = 0;
+        while (reader.Read())
+        {
+            if (applied == Migrations.Length || reader.GetInt64(0) != applied + 1 ||
+                reader.GetString(1) != Checksum(Migrations[applied]))
+                throw new InvalidOperationException("Migration history does not match the supported schema.");
+            applied++;
+        }
+
+        return applied;
+    }
+
+    private static string Checksum(string[] statements) =>
+        Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(string.Join("\n", statements).Replace("\r\n", "\n"))));
 }

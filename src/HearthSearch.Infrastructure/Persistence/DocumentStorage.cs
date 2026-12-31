@@ -1,6 +1,5 @@
 using System.Data.Common;
 using HearthSearch.Core.Persistence;
-using Turso.Data.Sqlite;
 
 namespace HearthSearch.Infrastructure.Persistence;
 
@@ -9,7 +8,7 @@ public sealed class DocumentStorage(string path) : IDocumentStorage
 {
     public StoredDocument? FindByUrl(string canonicalUrl, CancellationToken cancellationToken)
     {
-        return Retry(() =>
+        return DatabaseTransaction.Retry(() =>
         {
             using var connection = DatabaseConnection.Open(path);
             using var command = DatabaseConnection.Command(connection, """
@@ -30,34 +29,21 @@ public sealed class DocumentStorage(string path) : IDocumentStorage
         UpsertBatch([document], cancellationToken) == 1;
 
     public int UpsertBatch(IReadOnlyList<StoredDocument> documents, CancellationToken cancellationToken) =>
-        Retry(() => WriteBatch(documents, cancellationToken), cancellationToken);
+        DatabaseTransaction.Write(path,
+            connection => WriteBatch(connection, documents, cancellationToken), cancellationToken);
 
-    private int WriteBatch(IReadOnlyList<StoredDocument> documents, CancellationToken cancellationToken)
+    private static int WriteBatch(
+        DbConnection connection, IReadOnlyList<StoredDocument> documents, CancellationToken cancellationToken)
     {
-        using var connection = DatabaseConnection.Open(path);
-        DatabaseConnection.Execute(connection, "BEGIN CONCURRENT");
-        try
+        int changed = 0;
+        foreach (var document in documents)
         {
-            int changed = 0;
-            foreach (var document in documents)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (WriteDocument(connection, document, cancellationToken))
-                    changed++;
-            }
-
             cancellationToken.ThrowIfCancellationRequested();
-            DatabaseConnection.Execute(connection, "COMMIT");
-            return changed;
+            if (WriteDocument(connection, document, cancellationToken))
+                changed++;
         }
-        catch
-        {
-            // A conflict can have already aborted the transaction. Closing the
-            // connection also discards an unfinished transaction.
-            try { DatabaseConnection.Execute(connection, "ROLLBACK"); }
-            catch (DbException) { }
-            throw;
-        }
+
+        return changed;
     }
 
     private static bool WriteDocument(DbConnection connection, StoredDocument document, CancellationToken cancellationToken)
@@ -82,26 +68,4 @@ public sealed class DocumentStorage(string path) : IDocumentStorage
                 """, ("$id", document.Id), ("$version", document.Version));
         return changed;
     }
-
-    private static T Retry<T>(Func<T> operation, CancellationToken cancellationToken)
-    {
-        const int maximumRetries = 16;
-        for (int attempt = 0; ; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try { return operation(); }
-            catch (SqliteException exception) when (attempt < maximumRetries && IsConflict(exception))
-            {
-                int backoff = Math.Min(1000, 10 * (1 << Math.Min(attempt, 7)));
-                int delay = Random.Shared.Next(backoff / 2, backoff + 1);
-                if (cancellationToken.WaitHandle.WaitOne(delay))
-                    cancellationToken.ThrowIfCancellationRequested();
-            }
-        }
-    }
-
-    private static bool IsConflict(SqliteException exception) =>
-        exception.Message.Contains("busy", StringComparison.OrdinalIgnoreCase) ||
-        exception.Message.Contains("locked", StringComparison.OrdinalIgnoreCase) ||
-        exception.Message.Contains("conflict", StringComparison.OrdinalIgnoreCase);
 }

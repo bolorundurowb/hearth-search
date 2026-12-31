@@ -1,0 +1,35 @@
+# Durable crawl frontier, HTTP fetching and page extraction
+
+Implements [issue 8](https://github.com/bolorundurowb/hearth-search/issues/8), [issue 9](https://github.com/bolorundurowb/hearth-search/issues/9) and [issue 10](https://github.com/bolorundurowb/hearth-search/issues/10).
+
+## Durable crawl frontier and job lifecycle
+
+`ICrawlFrontier` (`HearthSearch.Core.Crawling`) and `AsyncCrawlFrontier` (`HearthSearch.Infrastructure.Persistence`) provide durable crawl jobs and URL scheduling backed by embedded Turso.
+
+- **Job lifecycle:** `CreateJobAsync` creates a running job and enqueues its seed URLs atomically; repeated calls with the same job ID return the existing job. Jobs support `PauseJobAsync`, `ResumeJobAsync` and `CancelJobAsync`. Cancelling a job invalidates its pending and leased URLs and records final statistics so later jobs can re-enqueue those URLs.
+- **Host-aware leasing:** `LeaseAsync` recovers expired leases first, then leases due URLs from running jobs while rotating across hosts and enforcing `Crawling:PerHostConcurrency`. Within each host, URLs are ordered by descending priority and earliest due time.
+- **Leases, retries and recovery:** Each lease carries a unique token. `RenewAsync`, `CompleteAsync`, `FailAsync` and `ReleaseAsync` only succeed if the token still matches. Retryable failures use bounded exponential backoff with jitter (respecting server `Retry-After` delays when longer) up to `Crawling:MaximumAttempts`. `ReleaseAsync` returns unattempted work to the queue without incrementing the attempt count.
+- **Schema migration 2:** `FrontierSchedulingSchema` adds the `frontier_host` index on `crawl_frontier(status, host, priority DESC, due_at)` and the `accepted_urls` column on `crawl_jobs` to enforce page limits without scanning all frontier rows.
+- **Worker and connection handling:** Frontier operations run on a dedicated single-writer database worker queue and keep one idle connection open so Turso does not replay its transaction log on every operation.
+
+## Asynchronous HTTP fetching and crawl policies
+
+`ICrawlFetcher` (`HearthSearch.Core.Crawling`) and `CrawlHttpFetcher` (`HearthSearch.Crawling`) implement bounded, policy-compliant HTTP fetching.
+
+- **Destination and redirect validation:** `DestinationValidator` restricts URLs to `http`/`https` without credentials and blocks private, loopback, link-local, multicast and unspecified IPv4/IPv6 addresses (including IPv4-mapped IPv6 addresses) unless the host is listed in `Crawling:AllowedInternalHosts`. A `SocketsHttpHandler.ConnectCallback` re-validates resolved addresses at connection time to prevent DNS rebinding. Redirects are handled manually up to `Crawling:MaximumRedirects`, validating scope, destination and `robots.txt` on every hop.
+- **Robots policy:** `RobotsPolicy` and `RobotsRules` fetch and cache `/robots.txt` per origin for `Crawling:RobotsCacheDuration`, supporting `User-agent`, `Allow`, `Disallow`, `Crawl-delay`, `*` wildcards and `$` end anchors with longest-match precedence.
+- **Concurrency and rate limits:** `HostRateLimiter` enforces `Crawling:GlobalFetchConcurrency`, `Crawling:PerHostConcurrency` and per-host minimum delays (the greater of `Crawling:PerHostMinimumDelay` and any robots `Crawl-delay`).
+- **Conditional requests, size limits and cancellation:** Sends `If-None-Match` and `If-Modified-Since`, returns `NotModified` on `304`, parses `Retry-After` on `429`/`503`, enforces `Crawling:MaximumResponseBytes` while streaming, and honours `Crawling:RequestTimeout` and caller cancellation tokens.
+
+## Content, link and media extraction
+
+- **URL normalization:** `UrlNormalizer` resolves relative URLs, lowercases scheme and host, removes default ports and fragments, strips common tracking parameters (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_cid`, `mc_eid`, `igshid`, `ref`, `ref_src`), and sorts remaining query parameters deterministically.
+- **Exact and near-duplicate hashing:** `ContentHasher` computes SHA-256 over whitespace-normalized text for exact deduplication and a 64-bit SimHash over word tokens and 3-word shingles with Hamming-distance comparison for near-duplicate detection.
+- **AngleSharp extraction:** `AngleSharpPageExtractor` uses `AngleSharp` 1.11.4 (MIT) to extract canonical URL, title, language, description, favicon, headings, list items, deduplicated outbound links, images, videos and cleaned body text (excluding `script`, `style`, `noscript`, `template` and `svg`).
+
+## Verification
+
+- `dotnet restore HearthSearch.slnx --locked-mode`
+- `pwsh -NoProfile -File scripts/check-dependency-licenses.ps1` (44 locked NuGet package versions verified)
+- `dotnet build HearthSearch.slnx --configuration Release --no-restore`
+- `dotnet test --solution HearthSearch.slnx --configuration Release --no-build --no-restore` (73 unit and integration tests passed)

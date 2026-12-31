@@ -2,4 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../HearthSearch.Core/HearthSearch.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.11.4" />
+  </ItemGroup>
 </Project>
