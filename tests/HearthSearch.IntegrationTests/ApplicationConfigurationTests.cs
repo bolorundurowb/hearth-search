@@ -1,0 +1,67 @@
+using HearthSearch.Api;
+using HearthSearch.Core.Configuration;
+using HearthSearch.Core.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using OpenTelemetry.Trace;
+using Xunit;
+
+namespace HearthSearch.IntegrationTests;
+
+public sealed class ApplicationConfigurationTests
+{
+    [Fact]
+    public async Task OptionsAreBoundFromConfiguration()
+    {
+        await using var app = Program.BuildApplication(
+        [
+            "--urls", "http://127.0.0.1:0",
+            "--Database:Path=data/bound-test.db",
+            "--Search:CandidateCount=500",
+            "--Search:PageSize=25",
+        ]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await app.StartAsync(timeout.Token);
+
+        var database = app.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+        var search = app.Services.GetRequiredService<IOptions<SearchOptions>>().Value;
+        var telemetry = app.Services.GetRequiredService<IOptions<TelemetryOptions>>().Value;
+
+        Assert.Equal("data/bound-test.db", database.Path);
+        Assert.Equal(500, search.CandidateCount);
+        Assert.Equal(25, search.PageSize);
+        Assert.Equal(new TelemetryOptions().ServiceName, telemetry.ServiceName);
+    }
+
+    [Fact]
+    public async Task InvalidOptionsPreventStartup()
+    {
+        await using var app = Program.BuildApplication(
+        [
+            "--urls", "http://127.0.0.1:0",
+            "--Crawling:GlobalFetchConcurrency=4",
+            "--Crawling:PerHostConcurrency=8",
+        ]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        var exception = await Assert.ThrowsAnyAsync<OptionsValidationException>(
+            () => app.StartAsync(timeout.Token));
+
+        Assert.Contains("Crawling:PerHostConcurrency", exception.Message);
+    }
+
+    [Fact]
+    public async Task TelemetryRecordsHearthSearchActivities()
+    {
+        await using var app = Program.BuildApplication(["--urls", "http://127.0.0.1:0"]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await app.StartAsync(timeout.Token);
+
+        Assert.NotNull(app.Services.GetService<TracerProvider>());
+
+        using var activity = HearthSearchTelemetry.ActivitySource.StartActivity("integration-test");
+
+        Assert.NotNull(activity);
+        Assert.True(activity.IsAllDataRequested);
+    }
+}
