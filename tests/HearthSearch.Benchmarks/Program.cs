@@ -4,6 +4,12 @@ using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Persistence;
 using HearthSearch.Infrastructure.Persistence;
 
+if (args.SequenceEqual(new[] { "--index" }))
+{
+    IndexBenchmark.Run();
+    return;
+}
+
 const int batchCount = 160;
 const int batchSize = 100;
 const int writers = 4;

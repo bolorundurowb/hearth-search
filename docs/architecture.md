@@ -4,7 +4,7 @@ Hearth Search is a self-hosted web search and discovery engine. The [technical i
 
 ## Current implementation
 
-The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The initial Turso schema, checksum-verified migration and parameterized document storage primitives are implemented. Dedicated bounded read and write workers provide asynchronous document storage, conflict retries and transactional fixture imports. The crawling, indexing and query pipelines described below are planned. The embedded database feasibility study is complete on Windows x64.
+The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The initial Turso schema, checksum-verified migration and parameterized document storage primitives are implemented. Dedicated bounded read and write workers provide asynchronous document storage, conflict retries and transactional fixture imports. A persistent Lucene index schema and shared BM25 searcher lifecycle are implemented. The crawl, durable outbox indexing and query pipelines described below are planned. The embedded database feasibility study is complete on Windows x64.
 
 ## Module boundaries
 
@@ -46,7 +46,7 @@ Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsi
 
 ### Indexing and search
 
-Lucene.NET is a rebuildable derived index. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. Rebuild in a separate generation, catch up and activate atomically while existing readers finish.
+Lucene.NET is a rebuildable derived index. The [index schema and lifecycle](features/lucene-index-schema.md) define persistent fields, analyzer and schema metadata, stable identity, explicit BM25 and independent refresh and commit primitives. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. Rebuild in a separate generation, catch up and activate atomically while existing readers finish.
 
 Use bounded BM25 retrieval and top-K reranking with authority and freshness. Keep local queries independent of external provider calls, and make live search optional. Sanitize extracted content and generated snippets.
 

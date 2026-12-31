@@ -2,6 +2,7 @@ using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Diagnostics;
 using HearthSearch.Core.Persistence;
 using HearthSearch.Infrastructure.Persistence;
+using HearthSearch.Indexing.Lucene;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Configuration;
@@ -31,6 +32,8 @@ public static class Program
         builder.Services.AddHostedService<DatabaseInitialization>();
         builder.Services.AddSingleton<IAsyncDocumentStorage>(services =>
             new AsyncDocumentStorage(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
+        builder.Services.AddSingleton<LuceneIndex>(services =>
+            new LuceneIndex(services.GetRequiredService<IOptions<IndexingOptions>>().Value));
         builder.Services.AddHealthChecks();
 
         var app = builder.Build();

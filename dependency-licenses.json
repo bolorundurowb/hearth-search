@@ -256,5 +256,29 @@
     "version": "0.8.3",
     "license": "MIT",
     "contentHash": "Wt4LuiItDUzvc2pu7+/+SDaqLWwetNAU9cZ4Xr51vjkXfdTtsY/tVdsG1Y6IjdFh2QCNiK99Qr8XAEx544hNeg=="
+  },
+  {
+    "id": "Lucene.Net",
+    "version": "4.8.0-beta00018",
+    "license": "Apache-2.0",
+    "contentHash": "iBkkpkDbAHjpZ0dnukFnWnjxSNmsRHOSxrYBBKbtcYJZ8PQRrKsqGGyNm8xmh4ORvsJ1WM7i5A9whiyA8WhNrQ=="
+  },
+  {
+    "id": "Lucene.Net.Analysis.Common",
+    "version": "4.8.0-beta00018",
+    "license": "Apache-2.0",
+    "contentHash": "35M1i4enb8rVeqXiKgDJzgqYDa5VtpgI2sK5gYg1Yd9kmpjPmaLHgN9/rGyHd67XWhT7fh0X8UuXu70PH58pcA=="
+  },
+  {
+    "id": "J2N",
+    "version": "2.1.0",
+    "license": "Apache-2.0",
+    "contentHash": "Vooz1wbnnqWuS+u93tADXK5Owxo8vLJhSrZ9Ac+KpgDF3GJq9TybXXTF1TFcWILgEtRThc8AOBENEzB0TQH1JA=="
+  },
+  {
+    "id": "Microsoft.Extensions.Configuration.Abstractions",
+    "version": "8.0.0",
+    "license": "MIT",
+    "contentHash": "3lE/iLSutpgX1CC0NOW70FJoGARRHbyKmG7dc0klnUZ9Dd9hS6N/POPWhKhMLCEuNN5nXEY5agmlFtH562vqhQ=="
   }
 ]

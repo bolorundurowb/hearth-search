@@ -2,6 +2,7 @@ using HearthSearch.Api;
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Diagnostics;
 using HearthSearch.Core.Persistence;
+using HearthSearch.Indexing.Lucene;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -20,6 +21,7 @@ public sealed class ApplicationConfigurationTests : IDisposable
         [
             "--urls", "http://127.0.0.1:0",
             "--Database:Path", Path.Combine(directory, "bound-test.db"),
+            "--Indexing:Path", Path.Combine(directory, "index"),
             "--Search:CandidateCount=500",
             "--Search:PageSize=25",
         ]);
@@ -34,6 +36,9 @@ public sealed class ApplicationConfigurationTests : IDisposable
         Assert.True(File.Exists(database.Path));
         var storage = app.Services.GetRequiredService<IAsyncDocumentStorage>();
         Assert.Null(await storage.FindByUrlAsync("https://example.org/", timeout.Token));
+        var index = app.Services.GetRequiredService<LuceneIndex>();
+        Assert.Same(index, app.Services.GetRequiredService<LuceneIndex>());
+        Assert.True(Directory.Exists(Path.Combine(directory, "index")));
         Assert.Equal(500, search.CandidateCount);
         Assert.Equal(25, search.PageSize);
         Assert.Equal(new TelemetryOptions().ServiceName, telemetry.ServiceName);

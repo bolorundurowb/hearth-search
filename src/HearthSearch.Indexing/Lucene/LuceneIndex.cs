@@ -1,0 +1,187 @@
+using HearthSearch.Core.Configuration;
+using HearthSearch.Core.Indexing;
+using Lucene.Net.Analysis;
+using Lucene.Net.Index;
+using Lucene.Net.Search;
+using Lucene.Net.Search.Similarities;
+using Lucene.Net.Store;
+using Lucene.Net.Util;
+
+namespace HearthSearch.Indexing.Lucene;
+
+// One writer per directory. Searchers are acquired and released around a bounded synchronous query.
+public sealed class LuceneIndex : IDisposable
+{
+    private const string SchemaKey = "hearth.schema";
+    private const string AnalyzerKey = "hearth.analyzer";
+    private readonly FSDirectory directory;
+    private readonly Analyzer analyzer;
+    private readonly IndexWriter writer;
+    private readonly SearcherManager searchers;
+    private readonly ReaderWriterLockSlim lifetime = new();
+    private bool disposed;
+
+    public LuceneIndex(IndexingOptions options)
+    {
+        var errors = options.Validate().ToArray();
+        if (errors.Length > 0)
+            throw new ArgumentException(string.Join(" ", errors), nameof(options));
+
+        directory = FSDirectory.Open(new DirectoryInfo(options.Path));
+        try
+        {
+            ValidateSchema();
+            analyzer = IndexSchema.CreateAnalyzer();
+            try
+            {
+                writer = new IndexWriter(directory, new IndexWriterConfig(LuceneVersion.LUCENE_48, analyzer)
+                {
+                    OpenMode = OpenMode.CREATE_OR_APPEND,
+                    Similarity = new BM25Similarity()
+                });
+                try
+                {
+                    var metadata = new Dictionary<string, string>(writer.CommitData)
+                    {
+                        [SchemaKey] = IndexSchema.Version,
+                        [AnalyzerKey] = IndexSchema.AnalyzerVersion
+                    };
+                    writer.SetCommitData(metadata);
+                    if (!DirectoryReader.IndexExists(directory))
+                        writer.Commit();
+                    searchers = new SearcherManager(writer, true, new Bm25SearcherFactory());
+                }
+                catch
+                {
+                    writer.Rollback();
+                    throw;
+                }
+            }
+            catch
+            {
+                analyzer.Dispose();
+                throw;
+            }
+        }
+        catch
+        {
+            directory.Dispose();
+            throw;
+        }
+    }
+
+    public void Upsert(IndexedDocument document, CancellationToken cancellationToken = default) =>
+        WithLifetime(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            writer.UpdateDocument(new Term(IndexSchema.Id, document.Id), IndexSchema.CreateDocument(document));
+        });
+
+    public void Delete(string id, CancellationToken cancellationToken = default) =>
+        WithLifetime(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ArgumentException.ThrowIfNullOrWhiteSpace(id);
+            writer.DeleteDocuments(new Term(IndexSchema.Id, id));
+        });
+
+    public void Commit(CancellationToken cancellationToken = default) =>
+        WithLifetime(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            writer.Commit();
+        });
+
+    public void Refresh(CancellationToken cancellationToken = default) =>
+        WithLifetime(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            searchers.MaybeRefreshBlocking();
+        });
+
+    public TResult Search<TResult>(Func<IndexSearcher, TResult> query, CancellationToken cancellationToken = default)
+    {
+        lifetime.EnterReadLock();
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            cancellationToken.ThrowIfCancellationRequested();
+            var searcher = searchers.Acquire();
+            try
+            {
+                return query(searcher);
+            }
+            finally
+            {
+                searchers.Release(searcher);
+            }
+        }
+        finally
+        {
+            lifetime.ExitReadLock();
+        }
+    }
+
+    private void WithLifetime(Action operation)
+    {
+        lifetime.EnterReadLock();
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            operation();
+        }
+        finally
+        {
+            lifetime.ExitReadLock();
+        }
+    }
+
+    private void ValidateSchema()
+    {
+        if (!DirectoryReader.IndexExists(directory))
+            return;
+
+        var metadata = DirectoryReader.ListCommits(directory).Last().UserData;
+        if (!metadata.TryGetValue(SchemaKey, out var schema) || schema != IndexSchema.Version ||
+            !metadata.TryGetValue(AnalyzerKey, out var analyzerVersion) || analyzerVersion != IndexSchema.AnalyzerVersion)
+            throw new InvalidOperationException("Index schema or analyzer version is incompatible; rebuild from persistence.");
+    }
+
+    public void Dispose()
+    {
+        lifetime.EnterWriteLock();
+        try
+        {
+            if (disposed)
+                return;
+            disposed = true;
+            try
+            {
+                searchers.Dispose();
+            }
+            finally
+            {
+                try
+                {
+                    // Only explicitly committed index changes are durable.
+                    writer.Rollback();
+                }
+                finally
+                {
+                    analyzer.Dispose();
+                    directory.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            lifetime.ExitWriteLock();
+        }
+    }
+
+    private sealed class Bm25SearcherFactory : SearcherFactory
+    {
+        public override IndexSearcher NewSearcher(IndexReader reader) =>
+            new(reader) { Similarity = new BM25Similarity() };
+    }
+}
