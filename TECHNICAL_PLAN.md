@@ -1,0 +1,394 @@
+# Hearth Search — Technical implementation plan
+
+**Product:** Self-hosted web search and discovery engine<br>
+**Name:** Hearth Search<br>
+**Brand:** Hearth Ember and Kindling Gold, with a warm flame-and-search-lens logo.<br>
+**Status:** Proposed architecture, December 2026
+
+## Visual identity and theme
+
+Use the following design tokens for light and dark modes. The main interface should have warm neutral surfaces, ember primary actions, blue links and restrained gold accents.
+
+### Light theme
+
+| Role | Name | Hex | Use |
+|---|---|---|---|
+| Primary | Hearth Ember | #C4452D | Logo, primary buttons, active states |
+| Accent | Kindling Gold | #E9A23B | Badges, highlights and hover accents |
+| Text | Soot | #1F1D1A | Text and headers |
+| Background | Parchment | #FBF6EE | Page background |
+| Surface | Warm White | #FFFDF9 | Cards, panels, search box |
+| Muted | Ash | #6B625A | Secondary text and metadata |
+| Border | Hearthstone | #D8CEC2 | Dividers and inputs |
+| Success | Moss | #4F7A5A | Indexed and successful states |
+| Warning | Amber | #B7791F | Warnings and crawl limits |
+| Error | Brick | #B23A3A | Failed crawls and errors |
+| Link/info | Search Blue | #2F6F8F | Links, information and focus rings |
+
+### Dark theme
+
+| Role | Hex |
+|---|---|
+| Background | #171512 |
+| Surface | #211E1A |
+| Text | #F4EDE3 |
+| Muted text | #B8AEA3 |
+| Border | #3A342E |
+| Primary | #E06A4A |
+| Accent | #F2B45C |
+| Link/info | #7FB6D4 |
+
+Use the supplied stylesheet as the starting point for theme implementation. Apply the theme to the existing UI, including tabs, search box, result cards, controls, empty and loading states, errors, and crawl/index status. Respect system preferences with a persistent manual theme override. Use Soot text on gold badges and dark-mode primary fills where necessary for contrast. Verify normal-size text against WCAG AA contrast and keyboard focus visibility. Keep large surfaces flat and warm. Use ember-to-gold gradients sparingly in brand accents.
+
+**Assets:** [Primary logo](assets/branding/hearth-search-logo.png), [standalone icon](assets/branding/hearth-search-icon.png), [theme tokens](assets/branding/hearth-search-theme.css).
+
+## 1. Objective and scope
+
+Build a performance-oriented C# successor to GhostSearch on .NET 10. Retain the browser experience and search capabilities while replacing the persistence and retrieval architecture. Support continuous crawling, indexing and searching within a single deployable application. Hearth Search is the selected project name. Trademark and domain availability have not been checked.
+
+The source assessment uses the public repository README and file inventory. Individual Python files were inaccessible during review, so the first implementation milestone must inventory the actual schema, routes, ranking logic, licenses and dependencies.
+
+### Architectural decisions
+
+| Area | GhostSearch documented approach | Hearth Search design |
+|---|---|---|
+| Runtime | Python, FastAPI | .NET 10, ASP.NET Core Minimal APIs |
+| Crawling | Threaded breadth-first crawler | Durable domain-aware frontier and asynchronous fetch pipeline |
+| Persistence | Local SQLite | Turso Database engine with verified concurrent write and asynchronous client support |
+| Retrieval | SQLite inverted index | Dedicated local Lucene.NET index, rebuildable from Turso |
+| Ranking | TF-IDF, PageRank, freshness | BM25 field scoring and top-K reranking with authority and freshness |
+| Index refresh | Crawl followed by index build | Incremental, near-real-time refresh with durable change tracking |
+| Deployment | Python scripts and web application | Modular monolith, container or native executable |
+
+## 2. Solution and responsibilities
+
+```text
+HearthSearch.slnx
+Dockerfile
+.dockerignore
+compose.yaml
+.github/workflows/
+  ci.yml
+  publish-container.yml
+src/
+  HearthSearch.Api/              HTTP endpoints, static web assets, composition root
+  HearthSearch.Core/             domain models, contracts and configuration
+  HearthSearch.Crawling/         frontier, HTTP fetch, extraction and deduplication
+  HearthSearch.Infrastructure/  Turso access, migration, external search provider
+  HearthSearch.Indexing/         Lucene index maintenance, PageRank worker
+  HearthSearch.Search/           parsing, retrieval, ranking, snippets, autocomplete
+tests/
+  HearthSearch.UnitTests/
+  HearthSearch.IntegrationTests/
+  HearthSearch.Benchmarks/
+```
+
+Core has no infrastructure dependency. Crawling, Indexing and Search consume Core contracts. Infrastructure implements data and provider contracts. API assembles modules and hosts background workers. Use typed options, cancellation tokens, structured logging, OpenTelemetry and dependency injection.
+
+```mermaid
+flowchart LR
+    UI[Web UI] --> API[ASP.NET Core]
+    API --> FRONTIER[Durable crawl frontier]
+    FRONTIER --> FETCH[Async fetch workers]
+    FETCH --> PARSE[CPU extraction workers]
+    PARSE --> WRITE[Batched persistence]
+    WRITE --> DB[(Turso)]
+    DB --> OUTBOX[Durable index changes]
+    OUTBOX --> INDEX[Lucene index worker]
+    INDEX --> LUCENE[(Local Lucene index)]
+    API --> SEARCH[Search and ranking]
+    SEARCH --> LUCENE
+    SEARCH --> LIVE[Live search provider]
+    DB --> GRAPH[PageRank computation]
+    GRAPH --> DB
+```
+
+## 3. Turso persistence
+
+Target the Turso database engine, including its concurrent-write semantics, rather than assuming every Turso-hosted database has that capability. Turso Cloud also offers libSQL, and its Turso-engine option is documented as opt-in beta. Run a proof of concept of the embedded and/or remote deployment mode before selecting a client. For self-hosting, prefer a verified embedded Turso implementation if its .NET binding truly supports the required asynchronous operations; otherwise evaluate the Turso network endpoint with an asynchronous transport and explicit transactions. Record the chosen engine, version, package, native platform compatibility and deployment requirements.
+
+### Proof of concept acceptance
+
+- Demonstrate concurrent reads and overlapping writes from independent workers with bounded concurrency.
+- Confirm actual async I/O, cancellation, parameter binding, transaction/rollback semantics and safe connection lifecycle.
+- Test conflict retries, uniqueness guarantees, atomic page-plus-outbox commits and lost-acknowledgement recovery.
+- Measure p50/p95/p99 latency, throughput, memory, and errors under realistic batch sizes.
+- Decide the implementation based on evidence. Escalate any inability to meet real async and concurrent access rather than silently replacing the database.
+
+### Logical schema
+
+| Table | Key data and access pattern |
+|---|---|
+| documents | ID, unique canonical URL, host, content and metadata, fetch timestamps, content hash, version, policy state |
+| crawl_frontier | Unique URL, job, priority, due time, status, lease expiry, attempt count |
+| crawl_jobs | Seed configuration, scope, limits, status, statistics |
+| links | Source document, destination URL or ID, unique source/destination pair |
+| media | Document ID, kind, URL, alt/title, dimensions and metadata |
+| index_changes | Monotonic event ID, document ID, version, operation, durable processing state |
+| search_authority | Document ID, score, generation, computation timestamp |
+| query_events | Query, result count, timing, optional click information with configurable retention |
+| schema_migrations | Applied migration identifier and checksum |
+
+Use relational indexes on canonical URL, due frontier state, document version, links in both directions and unprocessed change events. Keep large bodies out of unnecessary projections. Use parameterized statements, explicit transactions, connection isolation and cancellation. Batch by both row count and bytes with an elapsed-time flush bound. Make retries idempotent by stable keys and document versions. Metrics and benchmark results determine writer concurrency and batching settings.
+
+## 4. Continuous crawling pipeline
+
+1. Normalize seed URLs and insert them into the durable frontier.
+2. Fairly lease due URLs by host and priority, with per-job limits and expired-lease recovery.
+3. Fetch with IHttpClientFactory, bounded global concurrency, per-host rate and concurrency limits, robots.txt and conditional requests.
+4. Extract text, headings, lists, metadata, favicons, images, videos and outbound links with AngleSharp.
+5. Compute exact hashes and SimHash, assigning canonical identity and suppressing near duplicates consistently.
+6. Persist document, links, media and index-change event in one transaction, then complete the frontier lease.
+7. Schedule eligible links and refreshes using depth, authority, age and previous outcomes.
+
+Use bounded Channel<T> instances for transient handoffs. Channel wait propagates backpressure. Keep recoverable work in Turso so crashes never lose accepted URLs. Separate I/O-bound tasks from CPU-bound extraction and hash work, with configurable CPU parallelism. A checkpointed job can pause, cancel or resume. Use timeouts, bounded retries with jitter, Retry-After handling and a failed-work state for persistent problems. A 304 updates crawl metadata without unnecessarily indexing unchanged content.
+
+For crawler access, validate allowed schemes and destinations, enforce configured scope across redirects, reject private/loopback/link-local destinations by default for public crawling, and validate resolved destinations at connection time. Permit explicitly configured internal sites only through a deliberate allowlist. Limit response size and redirect depth.
+
+## 5. Dedicated search index
+
+Use Lucene.NET with a persistent index directory on fast local storage. Version 4.8 remains a beta release series, so pin and verify the chosen package on .NET 10 through compatibility and load tests. Use a long-lived writer and shared reader/searcher lifecycle. Let Lucene manage segments and merges. Configure explicit BM25Similarity and field-specific analyzers and boosts.
+
+Index document ID/version, normalized URL, host, file extension, title, headings, body, language, media metadata, PageRank and updated date. Store enough display data and snippet fields to avoid routine Turso network requests during search. Use exact fields for filters and suitable numeric fields for rank signals.
+
+### Consistency and recovery
+
+Use Turso as the authoritative document repository. In the document transaction, also append an index change. The worker processes changes in bounded batches, uses stable document IDs to upsert or delete, and commits Lucene before acknowledging the events in Turso. If a crash occurs before acknowledgement, replay the idempotent operation. Reject stale versions, including stale deletion events. Searcher refresh and durable commit have independent intervals. Acknowledgement requires durable commit.
+
+Track index generation, schema/analyzer version, lag, last durable checkpoint and stale or failed events. For full rebuild, create a separate directory from a consistent database snapshot or a versioned scan with change replay; catch up to the current change watermark before atomically activating the new generation. Keep the old searcher alive until outstanding requests release it. A lost index can be regenerated from Turso.
+
+Deploy one application instance per local index initially. Future replicas each require their own synchronized index or an explicit index service.
+
+## 6. Query processing and ranking
+
+- Parse and escape supported operators, including site:, filetype:, quoted phrases and exclusion terms. Preserve existing response semantics after source review.
+- Retrieve a bounded candidate set using BM25, boosted title and heading matches, language and exact filters.
+- Rerank candidates using normalized authority, freshness and targeted phrase boosts. Tune weights against relevance judgments; do not mix raw score scales blindly.
+- Generate snippets only for final page results, including highlight markup and procedural list snippets.
+- Use indexed vocabulary and bounded fuzzy candidates for spelling suggestions. Combine query history, headings and vocabulary for autocomplete.
+- Index image and video metadata for their respective result surfaces. Apply SafeSearch filtering consistently.
+- Implement bounded pagination, stable tie breaking and a consistent result snapshot or cursor when needed.
+- Key bounded caches by normalized query, filters, page, source and index generation; use generation-aware expiry. Avoid leaking queries across privacy scopes.
+
+PageRank runs periodically over a consistent link-graph snapshot on a background worker. Publish completed generation scores atomically and reindex affected rank fields in batches. Evaluate sparse adjacency arrays and bounded computation budgets as the graph grows.
+
+## 7. Live web search
+
+Provide ILiveSearchProvider with asynchronous web, image and video methods. Investigate an authorized DuckDuckGo integration that supports the existing result types. Validate availability and terms, and avoid assuming Python ddgs has a direct C# equivalent. Keep live search optional with timeouts, cancellation, concurrency limits and circuit breaking.
+
+Support local-only, live-only and blended modes. Normalize URLs and deduplicate, combine rankings predictably, retain source labels and provide local results on upstream failure. Make live query forwarding user-configurable because it sends query text to an external service.
+
+## 8. Web API and frontend
+
+Serve the existing HTML/CSS/JS from ASP.NET Core after license and source review. Rebrand to Hearth Search and use the supplied icon. Preserve existing search response fields and route compatibility. Proposed routes, subject to source inventory:
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | /api/search | Web, images, videos and source selection |
+| GET | /api/autocomplete | Query suggestions |
+| POST | /api/crawl | Create a durable crawl job, return 202 and job ID |
+| GET | /api/crawl/{id} | Job state and counters |
+| POST | /api/crawl/{id}/cancel | Cancel job |
+| POST | /api/index | Rebuild or refresh index |
+| GET | /api/index/status | Generation, progress, indexing lag |
+| POST | /api/click | Optional click telemetry |
+| GET | /health/live | Process status |
+| GET | /health/ready | Search readiness and dependency health |
+
+Protect administrative operations, enforce input and job limits, and sanitize extracted content and highlighted snippets. Stream progress through polling initially; add SSE only if needed. Use a compatibility adapter for legacy routes and response shapes where required.
+
+## 9. Initial operating settings
+
+These are starting points for measurement, not fixed production requirements.
+
+| Setting | Starting value |
+|---|---:|
+| Global fetch concurrency | 16 |
+| Per-host concurrency | 2 |
+| Parse workers | min(4, logical CPU count) |
+| Bounded stage capacity | 256 items, additionally byte-limited |
+| Database batch | 100–250 records, capped by bytes and 250 ms |
+| Refresh interval | 1 second |
+| Durable index commit | 5 seconds or bounded event count |
+| Ranking candidate count | 200 |
+| Result page size | 10 |
+| Crawl refresh interval | 30 days |
+
+Secrets come from environment variables or secret stores. Run with a persistent Lucene index volume, configurable Turso location, graceful shutdown and restart recovery. On shutdown, stop acquiring new leases, drain within a deadline and persist remaining work for restart.
+
+## 10. Container packaging and registry publishing
+
+### Container image
+
+Deliver a root Dockerfile, .dockerignore and compose.yaml as part of the application. Build a single OCI image with a multi-stage Dockerfile using the .NET 10 SDK for restore and publish and the ASP.NET Core runtime for execution. Use a glibc-based Linux runtime initially to maximize compatibility with Turso native libraries. Publish release builds for Linux amd64 and arm64, verifying Turso client and Lucene.NET compatibility on both platforms.
+
+- Run as an unprivileged application user, listen on port 8080 and use an exec-form entrypoint for graceful signal handling.
+- Include compiled application, static assets and required native libraries. Exclude source, test fixtures, database files, tokens and local indexes.
+- Store persistent Lucene data under /data/index and embedded Turso database files under /data/db when the chosen engine supports local deployment. Mount a named volume at /data with suitable ownership.
+- For remote Turso, configure the database URL and authentication token at runtime; support a mounted secret file where practical. Never bake credentials into images or build arguments.
+- Provide /health/live and /health/ready endpoints and a container health check using an available runtime probe utility.
+- Initialize migrations idempotently, wait for readiness and handle graceful shutdown, flushing durable index changes and releasing crawl leases.
+- Support configurable memory, CPU, fetch concurrency and indexing settings. Document single-writer local index volume ownership, and allocate separate volumes for independently running instances.
+
+Illustrative compose.yaml (replace the registry namespace with the actual publishing account):
+
+```yaml
+services:
+  hearth-search:
+    image: ghcr.io/OWNER/hearth-search:latest
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Database__Url: ${TURSO_DATABASE_URL}
+      Database__AuthToken: ${TURSO_AUTH_TOKEN}
+      Indexing__Path: /data/index
+    volumes:
+      - hearth-data:/data
+    restart: unless-stopped
+volumes:
+  hearth-data:
+```
+
+For local Turso deployment, substitute the validated local connection configuration and persist /data/db. Document both variants once the database proof of concept is complete. The Docker Hub image uses docker.io/DOCKERHUB_USERNAME/hearth-search with the identical configuration.
+
+### GitHub Actions workflows
+
+Implement two workflows under .github/workflows.
+
+| Workflow | Triggers | Responsibilities |
+|---|---|---|
+| ci.yml | Pull requests and pushes to master | Restore locked dependencies, build Release, run unit/integration tests, build Docker image and smoke-test startup, health and search; no registry publication |
+| publish-container.yml | SemVer version tags, for example v1.2.3, and manual dispatch for validated versions | Run CI gates, build multi-platform image, scan, publish identical manifest to GHCR and Docker Hub, verify both digests and pullability |
+
+The publishing workflow should use a protected release environment and serialize publication to prevent overlapping tag updates. Use Docker Buildx, Docker Metadata Action for tags/OCI labels, registry login action, and BuildKit cache. Pin workflow actions to verified commit SHAs during implementation. Test the exact per-platform images before publishing the manifest, on native runners or supported emulation. Generate SBOM and build provenance for both images.
+
+Registry destinations:
+
+- GHCR — ghcr.io/<github-owner>/hearth-search
+- Docker Hub — docker.io/<dockerhub-namespace>/hearth-search
+
+The same release build must supply both destinations. Publish the versioned manifest to both registries, verify their digests, then update mutable aliases. If either registry fails, leave existing stable aliases untouched where possible and allow a retry with the same versioned image. Do not overwrite an existing version with a different digest.
+
+### Tag policy
+
+| Tag | Example | Policy |
+|---|---|---|
+| Exact SemVer | 1.2.3 | Immutable release version |
+| Minor alias | 1.2 | Latest stable patch in minor series |
+| Major alias | 1 | Latest stable release in major series |
+| Stable alias | latest | Latest stable release only |
+| Prerelease | 1.3.0-rc.1 | Exact prerelease; never move stable aliases |
+| Commit | sha-abcdef0 | Traceability to the source revision |
+
+Initial GitHub repository configuration:
+
+- GHCR uses the workflow GITHUB_TOKEN with contents: read and packages: write on the publishing job. Link the package to the source repository and configure its visibility deliberately.
+- Docker Hub uses repository variable DOCKERHUB_USERNAME (or a configured organization namespace) and secret DOCKERHUB_TOKEN with push permission for the hearth-search repository.
+- Pull-request builds use read-only permissions and no registry credentials.
+- Configure repository-scoped release concurrency and retain a release report with the image names, digests, platforms, tags, SBOM and test results.
+
+### Deployment acceptance
+
+- Both registries contain the same verified multi-platform image manifest for a release.
+- Linux amd64 and arm64 containers start as a non-root user and pass health and functional smoke tests.
+- A fresh deployment starts from a documented compose command; existing crawl state and index survive container recreation.
+- Upgrade from the previous release preserves compatible persistent data; rollback uses an explicit prior image version and a compatible database schema or documented backup restoration procedure.
+- Credentials are absent from image layers, build output and published artifacts.
+
+## 11. Delivery phases
+
+| Phase | Tasks and exit condition | Estimate |
+|---|---|---:|
+| 0 | Inventory source, license, schema and API. Capture Python baseline and fixture corpus. Select supported Turso client and validate concurrency. | 1–2 days |
+| 1 | Set up solution, CI, migrations, storage contracts, database and telemetry. Validate a transactional import. | 1–2 days |
+| 2 | Build durable frontier, scheduler, async fetch, extraction, media and deduplication. Test restart and crawl policies. | 2–3 days |
+| 3 | Implement outbox, Lucene schema, incremental writer and rebuild recovery. Prove concurrent index/search. | 2–3 days |
+| 4 | Implement search operators, BM25, PageRank, freshness, two-stage ranking, snippets and media search. | 2–3 days |
+| 5 | Integrate API, frontend, autocomplete and live provider. Pass contract tests. | 1–2 days |
+| 6 | Benchmark, tune, test recovery and document configuration. | 2–3 days |
+| 7 | Package Docker image, build CI and dual-registry release workflows, test both architectures and perform release dry run. | 1–2 days |
+
+**Estimate:** 12–20 working days for one experienced developer, conditional on Turso client availability and legacy source complexity.
+
+## 12. Data migration and rollout
+
+1. Stop or snapshot legacy writes and back up search.db, including committed WAL data using a consistent database snapshot.
+2. Inspect schema and map document, links, media, crawl state and optional history. Import to a new Turso database using idempotent batches.
+3. Verify counts, canonical URLs, referential integrity, sample bodies and metadata. Rebuild Lucene from imported documents rather than migrating derived term postings.
+4. Run old and new applications against the same fixed corpus; compare query operators, media, result shapes and relevance.
+5. Switch the frontend after parity and benchmarks pass. Keep the original database and deployment available for rollback. If reverting after new writes, export any accepted post-cutover changes for reconciliation.
+
+## 13. Performance verification
+
+Establish the original implementation's baseline on equivalent hardware and a frozen corpus. Use 10k, 100k and, when practical, 1m documents. Include common and rare queries, filters, phrase search, media and active crawling. Record CPU, RAM, disk, index size, network requests, queue depth, Turso contention and index lag. Avoid live provider latency in local search benchmarks.
+
+Provisional targets on a documented reference machine (4 vCPU, 8 GB RAM, SSD, 100k documents):
+
+- Warm local search p95 <= 100 ms at 20 queries/second while indexing.
+- Committed crawl-to-search lag p95 <= 5 seconds during steady ingestion.
+- At least 2x baseline sustained crawl throughput on a multi-domain controlled fixture, with equivalent crawl limits.
+- No lost accepted URLs or acknowledged index events after injected restart.
+- No unbounded queue growth or memory growth during a one-hour mixed workload.
+- Relevance NDCG@10 and recall@10 no worse than the baseline on a labeled query set.
+
+These are acceptance targets, not measured results. Report hardware, workloads and absolute measurements, and revise targets using evidence.
+
+## 13.1 Licensing and dependency compatibility
+
+Hearth Search is licensed under AGPL-3.0-only. The planned direct dependencies have compatible upstream licenses, subject to verification of the exact package versions and their dependency graphs.
+
+| Component | Upstream license | Source |
+|---|---|---|
+| .NET / ASP.NET Core | MIT | [.NET licensing](https://github.com/dotnet/core/blob/main/license-information.md) |
+| Turso engine | MIT | [Turso license](https://github.com/tursodatabase/turso/blob/main/LICENSE.md) |
+| Official Turso .NET bindings | MIT (upstream project) | [Bindings](https://github.com/tursodatabase/turso/tree/main/bindings/dotnet) |
+| Lucene.NET | Apache-2.0 | [Lucene.NET license](https://github.com/apache/lucenenet/blob/master/LICENSE.txt) |
+| AngleSharp | MIT | [AngleSharp repository](https://github.com/AngleSharp/AngleSharp) |
+| OpenTelemetry .NET | Apache-2.0 | [OpenTelemetry license](https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/LICENSE.TXT) |
+
+During phases 0 and 1, resolve the exact Turso packages and native runtime assets and establish the dependency license audit. Review all direct and transitive packages, frontend resources, build tools and redistributed container components. Record package versions, SPDX identifiers, license texts and obligations. CI must flag unknown or incompatible licenses and require resolution before merge. Review external live search provider terms independently of software licensing.
+
+Preserve all required third-party notices, provide corresponding source for distributed releases, and include a prominent version-specific source offer in the web UI in accordance with AGPL-3.0 section 13. GhostSearch copyright and reuse permissions must be established before incorporating its materials.
+
+## 14. Risks and decisions to validate
+
+| Risk | Mitigation |
+|---|---|
+| Turso engine/client lacks required production support | Early proof of concept, verify deployment tier and client semantics before locking the implementation |
+| Lucene.NET prerelease compatibility | Pin version, exercise .NET 10, upgrade only after regression and benchmark runs |
+| Dual storage consistency | Transactional outbox, durable acknowledgement, version-aware replay and rebuild testing |
+| Remote persistence latency | Batched transactions, stored display fields and local search path |
+| Live provider availability | Optional isolated provider with timeout and local fallback |
+| Relevance changes during migration | Fixed corpus, compatibility fixtures and labeled query evaluation |
+| Unknown repository license or schema | Review source and permissions before copying or distributing existing assets or code |
+
+## 15. Definition of done
+
+- [ ] C# application runs with Turso as authoritative persistent data store.
+- [ ] Database concurrency and async semantics verified with load and conflict tests.
+- [ ] Continuous crawl and indexing with restart-safe durable jobs.
+- [ ] Search continues while crawling, indexing and rebuilding.
+- [ ] Web, image, video and supported query operators validated.
+- [ ] Live provider supported or its remaining availability limitation documented.
+- [ ] Source-to-target migration can run repeatedly without duplicate records.
+- [ ] Performance targets tested and compared against Python.
+- [ ] Deployment, configuration, backup and recovery documented.
+- [ ] Docker image and Compose deployment verified with persistent volumes.
+- [ ] CI and GHCR/Docker Hub dual-registry publication workflows implemented and tested.
+- [ ] Hearth Search naming and icon integrated into the frontend.
+- [ ] Direct and transitive dependency licenses verified, required notices included, and AGPL source availability validated in web and container releases.
+
+## References
+
+- [GhostSearch source repository](https://github.com/GotSunny/GhostSearch)
+- [Turso database and cloud options](https://docs.turso.tech/introduction)
+- [Turso Cloud engines and availability](https://docs.turso.tech/turso-cloud)
+- [Lucene.NET architecture](https://lucenenet.apache.org/quick-start/introduction.html)
+- [Lucene.NET releases](https://lucenenet.apache.org/download/download.html)
+
+
+
+- [Docker multi-registry publishing](https://docs.docker.com/build/ci/github-actions/push-multi-registries/)
+- [Docker multi-platform builds](https://docs.docker.com/build/ci/github-actions/multi-platform/)
+- [GitHub Container Registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
