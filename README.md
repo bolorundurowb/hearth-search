@@ -27,7 +27,7 @@ See the [technical implementation plan](TECHNICAL_PLAN.md) for module boundaries
 
 ## Roadmap and contributions
 
-Development is tracked in [GitHub issues](https://github.com/bolorundurowb/hearth-search/issues) and [milestones](https://github.com/bolorundurowb/hearth-search/milestones). The initial milestone covers source assessment, baseline measurements and database feasibility.
+Development is tracked in [GitHub issues](https://github.com/bolorundurowb/hearth-search/issues) and [milestones](https://github.com/bolorundurowb/hearth-search/milestones). The initial milestone covers source assessment and database feasibility.
 
 See [repository instructions](AGENTS.md) for implementation and verification conventions.
 

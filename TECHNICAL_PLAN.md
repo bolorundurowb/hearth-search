@@ -300,7 +300,7 @@ Initial GitHub repository configuration:
 
 | Phase | Tasks and exit condition | Estimate |
 |---|---|---:|
-| 0 | Inventory source, license, schema and API. Capture Python baseline and fixture corpus. Select supported Turso client and validate concurrency. | 1–2 days |
+| 0 | Inventory source, license, schema and API. Select supported Turso client and validate concurrency. | 1–2 days |
 | 1 | Set up solution, CI, migrations, storage contracts, database and telemetry. Validate a transactional import. | 1–2 days |
 | 2 | Build durable frontier, scheduler, async fetch, extraction, media and deduplication. Test restart and crawl policies. | 2–3 days |
 | 3 | Implement outbox, Lucene schema, incremental writer and rebuild recovery. Prove concurrent index/search. | 2–3 days |
@@ -321,16 +321,16 @@ Initial GitHub repository configuration:
 
 ## 13. Performance verification
 
-Establish the original implementation's baseline on equivalent hardware and a frozen corpus. Use 10k, 100k and, when practical, 1m documents. Include common and rare queries, filters, phrase search, media and active crawling. Record CPU, RAM, disk, index size, network requests, queue depth, Turso contention and index lag. Avoid live provider latency in local search benchmarks.
+Measure Hearth Search directly using representative workloads at 10k, 100k and, when practical, 1m documents. Include common and rare queries, filters, phrase search, media and active crawling. Record CPU, RAM, disk, index size, network requests, queue depth, Turso contention and index lag. Avoid live provider latency in local search benchmarks.
 
 Provisional targets on a documented reference machine (4 vCPU, 8 GB RAM, SSD, 100k documents):
 
 - Warm local search p95 <= 100 ms at 20 queries/second while indexing.
 - Committed crawl-to-search lag p95 <= 5 seconds during steady ingestion.
-- At least 2x baseline sustained crawl throughput on a multi-domain controlled fixture, with equivalent crawl limits.
+- Measure sustained crawl throughput across multiple domains under documented crawl limits.
 - No lost accepted URLs or acknowledged index events after injected restart.
 - No unbounded queue growth or memory growth during a one-hour mixed workload.
-- Relevance NDCG@10 and recall@10 no worse than the baseline on a labeled query set.
+- Measure relevance using NDCG@10 and recall@10 on labeled queries.
 
 These are acceptance targets, not measured results. Report hardware, workloads and absolute measurements, and revise targets using evidence.
 
@@ -372,7 +372,7 @@ Preserve all required third-party notices, provide corresponding source for dist
 - [ ] Web, image, video and supported query operators validated.
 - [ ] Live provider supported or its remaining availability limitation documented.
 - [ ] Source-to-target migration can run repeatedly without duplicate records.
-- [ ] Performance targets tested and compared against Python.
+- [ ] Performance targets tested and reported.
 - [ ] Deployment, configuration, backup and recovery documented.
 - [ ] Docker image and Compose deployment verified with persistent volumes.
 - [ ] CI and GHCR/Docker Hub dual-registry publication workflows implemented and tested.
