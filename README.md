@@ -21,7 +21,7 @@ Hearth Search is in early development. The architecture and visual identity are 
 
 ## Architecture
 
-The application targets .NET 10 and ASP.NET Core. Turso is the planned authoritative data store, subject to validation of its asynchronous and concurrent-write support. Lucene.NET provides a rebuildable local search index. AngleSharp is planned for page and media extraction.
+The application targets .NET 10 and ASP.NET Core. Embedded Turso is the selected authoritative data store, using verified concurrent MVCC writes and dedicated bounded database workers. Lucene.NET provides a rebuildable local search index. AngleSharp is planned for page and media extraction.
 
 See the [technical implementation plan](TECHNICAL_PLAN.md) for module boundaries, data design, security, performance targets and delivery phases.
 

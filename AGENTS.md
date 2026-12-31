@@ -4,8 +4,8 @@
 
 - Follow [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md) and the corresponding GitHub issue. Document material changes to architectural decisions.
 - Target .NET 10. Use the planned modular solution with Core independent of infrastructure and API as the composition root.
-- Use Turso as authoritative persistence and Lucene.NET as a rebuildable search index. Validate the selected Turso client before committing to a deployment mode.
-- Keep crawling, indexing and query execution independently bounded. Use asynchronous I/O, cancellation tokens, typed options, dependency injection and structured logging.
+- Use embedded Turso 0.8.3 as authoritative persistence and Lucene.NET as a rebuildable search index. Run synchronous Turso operations on dedicated bounded database workers, exposing asynchronous queue admission and completion to callers. Use explicit concurrent write transactions and fresh connections for conflict retries.
+- Keep crawling, indexing and query execution independently bounded. Use asynchronous I/O where supported, cancellation tokens, typed options, dependency injection and structured logging. Cancel queued database work and check cancellation between bounded native operations.
 - Preserve transactional document and index-change writes, version-aware replay and restart-safe crawl leases.
 
 ## Implementation and verification

@@ -1,6 +1,6 @@
 # Turso .NET feasibility findings
 
-Issue #3. Status: embedded concurrency verified; embedded asynchronous I/O and in-flight cancellation failed. Remote Turso engine verification remains pending. Do not select a production storage implementation until this decision is resolved.
+Issue #3. Status: embedded concurrency verified; embedded asynchronous I/O and in-flight cancellation failed. The project owner accepted synchronous embedded database execution with dedicated bounded workers as an architectural trade-off. Embedded Turso 0.8.3 is selected.
 
 ## Reproduction
 
@@ -49,11 +49,11 @@ Two other explicit-concurrent runs reached all 16,001 documents and matching eve
 
 Pre-cancelled async calls correctly threw cancellation. A recursive query with a 20 ms cancellation timer demonstrated that the embedded `ExecuteScalarAsync` call returned only after 568.6 ms, already completed, then produced the full result despite cancellation having been requested (574.1 ms total). An earlier run took 621.8 ms before returning and also ignored the in-flight cancellation.
 
-The pinned [SqliteCommand implementation](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/bindings/dotnet/src/Turso.Data.Sqlite/SqliteCommand.cs) delegates local calls to synchronous execution. The [TursoCommand implementation](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/bindings/dotnet/src/Turso.Data/TursoCommand.cs) likewise returns completed tasks around local execution and has an asynchronous remote path. Local provider async methods therefore do not satisfy the technical plan's actual async I/O requirement, and in-flight cancellation is ineffective in this probe. Threaded concurrency does not establish genuine asynchronous I/O.
+The pinned [SqliteCommand implementation](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/bindings/dotnet/src/Turso.Data.Sqlite/SqliteCommand.cs) delegates local calls to synchronous execution. The [TursoCommand implementation](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/bindings/dotnet/src/Turso.Data/TursoCommand.cs) likewise returns completed tasks around local execution and has an asynchronous remote path. Local provider async methods therefore failed the original proof-of-concept async I/O requirement, and in-flight cancellation is ineffective in this probe. Threaded concurrency does not establish genuine asynchronous I/O.
 
-## Decision and remaining verification
+## Approved decision and follow-up verification
 
-- Embedded official provider 0.8.3 on Windows x64 is viable for the measured concurrent transactional workload, with the explicit retry strategy above. It is not approved for production because real asynchronous I/O is mandatory in the current plan.
-- The same provider offers an asynchronous HTTP remote transport. To qualify that option, use a confirmed Turso-engine (not libSQL-engine) remote test database and evaluate the same correctness, latency, conflict, cancellation and lost-acknowledgement requirements. No authorized remote endpoint or test credentials were available for this experiment; no cloud resources were provisioned.
-- The project owner must either provide an authorized Turso-engine test endpoint or approve a change to the native async requirement so a bounded dedicated-thread embedded design can be investigated for production. Never silently replace Turso with another engine.
-- Retain issue #3 as open until the deployment mode, actual async/cancellation requirement and full applicable licensing evidence are resolved.
+- Embedded Turso 0.8.3 is selected as the authoritative store, based on the verified concurrent workload. The project owner approved proceeding despite the synchronous native execution path on 31 December 2026.
+- Phase 1 implements dedicated bounded read and write workers and caller-facing asynchronous queue admission/completion. Respect the cancellation boundary between bounded operations and retries. Use explicit `BEGIN CONCURRENT` and fresh non-pooled connections for failed-transaction retries.
+- The remote transport is outside the selected deployment architecture. Linux amd64 and arm64 runtime smoke tests, complete native-linked dependency auditing and actual failure-injection testing remain implementation and release acceptance requirements.
+- Issue #3 is complete as a feasibility investigation and decision. Its test results retain the actual native async and in-flight cancellation limitations.

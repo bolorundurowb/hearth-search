@@ -54,7 +54,7 @@ The [Phase 0 source audit](docs/phase-0/ghostsearch-audit.md) inventories the up
 |---|---|---|
 | Runtime | Python, FastAPI | .NET 10, ASP.NET Core Minimal APIs |
 | Crawling | Threaded breadth-first crawler | Durable domain-aware frontier and asynchronous fetch pipeline |
-| Persistence | Local SQLite | Turso Database engine with verified concurrent write and asynchronous client support |
+| Persistence | Local SQLite | Embedded Turso Database engine with verified concurrent writes and bounded synchronous database workers |
 | Retrieval | SQLite inverted index | Dedicated local Lucene.NET index, rebuildable from Turso |
 | Ranking | TF-IDF, PageRank, freshness | BM25 field scoring and top-K reranking with authority and freshness |
 | Index refresh | Crawl followed by index build | Incremental, near-real-time refresh with durable change tracking |
@@ -105,17 +105,18 @@ flowchart LR
 
 ## 3. Turso persistence
 
-Target the Turso database engine, including its concurrent-write semantics, rather than assuming every Turso-hosted database has that capability. Turso Cloud also offers libSQL, and its Turso-engine option is documented as opt-in beta. Run a proof of concept of the embedded and/or remote deployment mode before selecting a client. For self-hosting, prefer a verified embedded Turso implementation if its .NET binding truly supports the required asynchronous operations; otherwise evaluate the Turso network endpoint with an asynchronous transport and explicit transactions. Record the chosen engine, version, package, native platform compatibility and deployment requirements.
+Use embedded Turso Database as the authoritative data store, with the official `Turso.Data.Sqlite.Provider` version 0.8.3 and its pinned managed and native dependencies. The [Phase 0 feasibility experiment](docs/phase-0/turso-feasibility.md) verified concurrent reads and overlapping MVCC writes on Windows x64, atomic document/outbox writes, rollback, idempotent replay and conflict recovery. Linux amd64 and arm64 require runtime validation before release.
 
-The [Phase 0 feasibility experiment](docs/phase-0/turso-feasibility.md) verified embedded concurrent writes with the official provider 0.8.3, but demonstrated synchronous local execution and failed in-flight cancellation. Production selection is pending validation of the remote Turso-engine transport or an explicit revision of the asynchronous I/O requirement.
+The embedded provider executes database calls synchronously. This is an accepted architectural trade-off. Keep the crawler, API and indexer asynchronous by submitting database work to independently bounded read and write queues serviced by dedicated database threads. Await queue admission and completion at the calling layer. Avoid executing blocking database work on request or general thread-pool threads. Start with four write workers and two read workers based on the experiment; measure and tune under the full application workload.
 
-### Proof of concept acceptance
+Each database work item owns its connection and transaction on its worker thread. Enable MVCC, use explicit `BEGIN CONCURRENT` for writes, and open a fresh non-pooled connection for each conflict retry. Retry the entire idempotent transaction with bounded backoff and jitter. Apply backpressure through both item and byte limits. Cancel queued work before execution and check cancellation between bounded operations and retry attempts. A running native call cannot be reliably interrupted, so keep operations small, allow active transactions to finish or roll back safely, and avoid acknowledging accepted work before a durable commit. Shut down by stopping admission, draining bounded work within the deadline and recovering outstanding durable work at restart.
 
-- Demonstrate concurrent reads and overlapping writes from independent workers with bounded concurrency.
-- Confirm actual async I/O, cancellation, parameter binding, transaction/rollback semantics and safe connection lifecycle.
-- Test conflict retries, uniqueness guarantees, atomic page-plus-outbox commits and lost-acknowledgement recovery.
-- Measure p50/p95/p99 latency, throughput, memory, and errors under realistic batch sizes.
-- Decide the implementation based on evidence. Escalate any inability to meet real async and concurrent access rather than silently replacing the database.
+### Proof of concept and implementation acceptance
+
+- Demonstrate independent concurrent readers and overlapping MVCC writers with bounded concurrency, parameter binding and transaction/rollback integrity (verified in Phase 0).
+- Validate pre-execution cancellation and document native in-flight cancellation limits (verified in Phase 0). Implement bounded queues, dedicated workers and asynchronous caller-facing completion in Phase 1.
+- Use stable keys and document versions, test conflict retries, uniqueness, atomic page-plus-outbox writes and lost-acknowledgement recovery (committed replay verified in Phase 0; actual crash injection remains required).
+- Measure p50/p95/p99 latency, throughput, memory and errors under realistic batches. Repeat on deployment platforms and during mixed application workloads.
 
 ### Logical schema
 
@@ -151,7 +152,7 @@ For crawler access, validate allowed schemes and destinations, enforce configure
 
 Use Lucene.NET with a persistent index directory on fast local storage. Version 4.8 remains a beta release series, so pin and verify the chosen package on .NET 10 through compatibility and load tests. Use a long-lived writer and shared reader/searcher lifecycle. Let Lucene manage segments and merges. Configure explicit BM25Similarity and field-specific analyzers and boosts.
 
-Index document ID/version, normalized URL, host, file extension, title, headings, body, language, media metadata, PageRank and updated date. Store enough display data and snippet fields to avoid routine Turso network requests during search. Use exact fields for filters and suitable numeric fields for rank signals.
+Index document ID/version, normalized URL, host, file extension, title, headings, body, language, media metadata, PageRank and updated date. Store enough display data and snippet fields to avoid routine Turso reads during search. Use exact fields for filters and suitable numeric fields for rank signals.
 
 ### Consistency and recovery
 
@@ -226,8 +227,8 @@ Deliver a root Dockerfile, .dockerignore and compose.yaml as part of the applica
 
 - Run as an unprivileged application user, listen on port 8080 and use an exec-form entrypoint for graceful signal handling.
 - Include compiled application, static assets and required native libraries. Exclude source, test fixtures, database files, tokens and local indexes.
-- Store persistent Lucene data under /data/index and embedded Turso database files under /data/db when the chosen engine supports local deployment. Mount a named volume at /data with suitable ownership.
-- For remote Turso, configure the database URL and authentication token at runtime; support a mounted secret file where practical. Never bake credentials into images or build arguments.
+- Store persistent Lucene data under /data/index and embedded Turso database files under /data/db. Mount a named volume at /data with suitable ownership.
+- Configure the embedded database path at runtime. Never bake credentials into images or build arguments.
 - Provide /health/live and /health/ready endpoints and a container health check using an available runtime probe utility.
 - Initialize migrations idempotently, wait for readiness and handle graceful shutdown, flushing durable index changes and releasing crawl leases.
 - Support configurable memory, CPU, fetch concurrency and indexing settings. Document single-writer local index volume ownership, and allocate separate volumes for independently running instances.
@@ -242,8 +243,7 @@ services:
       - "8080:8080"
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
-      Database__Url: ${TURSO_DATABASE_URL}
-      Database__AuthToken: ${TURSO_AUTH_TOKEN}
+      Database__Path: /data/db/hearth.db
       Indexing__Path: /data/index
     volumes:
       - hearth-data:/data
@@ -252,7 +252,7 @@ volumes:
   hearth-data:
 ```
 
-For local Turso deployment, substitute the validated local connection configuration and persist /data/db. Document both variants once the database proof of concept is complete. The Docker Hub image uses docker.io/DOCKERHUB_USERNAME/hearth-search with the identical configuration.
+Use the embedded Turso connection configuration and persist /data/db. The application constructs the local provider connection from the configured database path. The Docker Hub image uses docker.io/DOCKERHUB_USERNAME/hearth-search with the identical configuration.
 
 ### GitHub Actions workflows
 
@@ -349,7 +349,7 @@ Hearth Search is licensed under AGPL-3.0-only. The planned direct dependencies h
 | AngleSharp | MIT | [AngleSharp repository](https://github.com/AngleSharp/AngleSharp) |
 | OpenTelemetry .NET | Apache-2.0 | [OpenTelemetry license](https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/LICENSE.TXT) |
 
-During phases 0 and 1, resolve the exact Turso packages and native runtime assets and establish the dependency license audit. Review all direct and transitive packages, frontend resources, build tools and redistributed container components. Record package versions, SPDX identifiers, license texts and obligations. CI must flag unknown or incompatible licenses and require resolution before merge. Review external live search provider terms independently of software licensing.
+The Phase 0 experiment resolved and verified the Turso NuGet package graph at version 0.8.3. Establish the dependency license audit in Phase 1 and verify native-linked dependencies and redistributed assets before release. Review all direct and transitive packages, frontend resources, build tools and redistributed container components. Record package versions, SPDX identifiers, license texts and obligations. CI must flag unknown or incompatible licenses and require resolution before merge. Review external live search provider terms independently of software licensing.
 
 Preserve all required third-party notices, provide corresponding source for distributed releases, and include a prominent version-specific source offer in the web UI in accordance with AGPL-3.0 section 13. GhostSearch copyright and reuse permissions must be established before incorporating its materials.
 
@@ -357,10 +357,10 @@ Preserve all required third-party notices, provide corresponding source for dist
 
 | Risk | Mitigation |
 |---|---|
-| Turso engine/client lacks required production support | Early proof of concept, verify deployment tier and client semantics before locking the implementation |
+| Turso engine/client lacks required production support | Embedded provider validated on Windows; verify Linux runtime support and repeat concurrency/recovery tests |
 | Lucene.NET prerelease compatibility | Pin version, exercise .NET 10, upgrade only after regression and benchmark runs |
 | Dual storage consistency | Transactional outbox, durable acknowledgement, version-aware replay and rebuild testing |
-| Remote persistence latency | Batched transactions, stored display fields and local search path |
+| Blocking database I/O | Dedicated bounded workers, small batched transactions, stored display fields and local search path |
 | Live provider availability | Optional isolated provider with timeout and local fallback |
 | Relevance changes during migration | Fixed corpus, compatibility fixtures and labeled query evaluation |
 | Unknown repository license or schema | Review source and permissions before copying or distributing existing assets or code |
@@ -368,7 +368,7 @@ Preserve all required third-party notices, provide corresponding source for dist
 ## 15. Definition of done
 
 - [ ] C# application runs with Turso as authoritative persistent data store.
-- [ ] Database concurrency and async semantics verified with load and conflict tests.
+- [ ] Database concurrency, bounded worker queues, caller-facing asynchronous completion and cancellation behavior verified with load and conflict tests.
 - [ ] Continuous crawl and indexing with restart-safe durable jobs.
 - [ ] Search continues while crawling, indexing and rebuilding.
 - [ ] Web, image, video and supported query operators validated.
