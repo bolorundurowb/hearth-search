@@ -107,6 +107,8 @@ flowchart LR
 
 Target the Turso database engine, including its concurrent-write semantics, rather than assuming every Turso-hosted database has that capability. Turso Cloud also offers libSQL, and its Turso-engine option is documented as opt-in beta. Run a proof of concept of the embedded and/or remote deployment mode before selecting a client. For self-hosting, prefer a verified embedded Turso implementation if its .NET binding truly supports the required asynchronous operations; otherwise evaluate the Turso network endpoint with an asynchronous transport and explicit transactions. Record the chosen engine, version, package, native platform compatibility and deployment requirements.
 
+The [Phase 0 feasibility experiment](docs/phase-0/turso-feasibility.md) verified embedded concurrent writes with the official provider 0.8.3, but demonstrated synchronous local execution and failed in-flight cancellation. Production selection is pending validation of the remote Turso-engine transport or an explicit revision of the asynchronous I/O requirement.
+
 ### Proof of concept acceptance
 
 - Demonstrate concurrent reads and overlapping writes from independent workers with bounded concurrency.
