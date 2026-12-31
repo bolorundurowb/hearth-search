@@ -265,6 +265,27 @@
         "resolved": "6.0.1",
         "contentHash": "IQ4NXP/B3Ayzvw0rDQzVTYsCKyy0Jp9KI6aYcK7UnGVlR9+Awz++TIPCQtPYfLJfOpm8ajowMR09V7quD3sEHw=="
       },
+      "Turso.Data.Common": {
+        "type": "Transitive",
+        "resolved": "0.8.3",
+        "contentHash": "fBwAa7JZYMhNYcdVUT8l433z+HunL3jY7QYJvxS1VeWjltU2Ag6Utez+YYYhQfOMBKPfZeTxiB7S3qLDfpk9aQ==",
+        "dependencies": {
+          "Turso.Data.Native": "0.8.3"
+        }
+      },
+      "Turso.Data.Native": {
+        "type": "Transitive",
+        "resolved": "0.8.3",
+        "contentHash": "Wt4LuiItDUzvc2pu7+/+SDaqLWwetNAU9cZ4Xr51vjkXfdTtsY/tVdsG1Y6IjdFh2QCNiK99Qr8XAEx544hNeg=="
+      },
+      "Turso.Data.Sqlite.Provider": {
+        "type": "Transitive",
+        "resolved": "0.8.3",
+        "contentHash": "7cHhYUVAy1uOkrubjpU9Qs7F3FKKex86rrZ6YCwLl8FBvsICHdG91e7C6y1WUixZV2MO7gjazp2K4RXei1HGuw==",
+        "dependencies": {
+          "Turso.Data.Common": "0.8.3"
+        }
+      },
       "xunit.analyzers": {
         "type": "Transitive",
         "resolved": "2.3.0",
@@ -368,7 +389,8 @@
       "hearthsearch.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "HearthSearch.Core": "[1.0.0, )"
+          "HearthSearch.Core": "[1.0.0, )",
+          "Turso.Data.Sqlite.Provider": "[0.8.3, 0.8.3]"
         }
       },
       "hearthsearch.search": {

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Turso.Data.Sqlite.Provider" Version="[0.8.3]" />
     <ProjectReference Include="../HearthSearch.Core/HearthSearch.Core.csproj" />
   </ItemGroup>
 </Project>
+

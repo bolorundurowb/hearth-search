@@ -4,7 +4,7 @@ Hearth Search is a self-hosted web search and discovery engine. The [technical i
 
 ## Current implementation
 
-The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The persistence, crawling, indexing and query pipelines described below are planned. The embedded database feasibility study is complete on Windows x64.
+The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The initial Turso schema, checksum-verified migration and parameterized document storage primitives are implemented. The database worker queues, crawling, indexing and query pipelines described below are planned. The embedded database feasibility study is complete on Windows x64.
 
 ## Module boundaries
 
