@@ -1,0 +1,59 @@
+# Architecture
+
+Hearth Search is a self-hosted web search and discovery engine. The [technical implementation plan](../TECHNICAL_PLAN.md) defines the complete target design and delivery phases. This document describes the module boundaries and enduring architectural decisions, and records implementation status.
+
+## Current implementation
+
+The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The persistence, crawling, indexing and query pipelines described below are planned. The embedded database feasibility study is complete on Windows x64.
+
+## Module boundaries
+
+| Project under src/ | Responsibility |
+| --- | --- |
+| HearthSearch.Core | Domain models and contracts, shared configuration |
+| HearthSearch.Infrastructure | Turso access, migrations and external search providers |
+| HearthSearch.Crawling | Frontier scheduling, fetching, extraction and deduplication |
+| HearthSearch.Indexing | Lucene index maintenance, change replay and authority computation |
+| HearthSearch.Search | Query parsing, retrieval, ranking, snippets and autocomplete |
+| HearthSearch.Api | HTTP endpoints, web assets, dependency injection and background worker hosting |
+
+Core has no infrastructure dependencies. Infrastructure, Crawling, Indexing and Search depend on Core contracts. API assembles all five modules. Maintain these project-reference boundaries as capabilities are implemented.
+
+## Target data flow
+
+```mermaid
+flowchart LR
+    UI[Web client] --> API[API]
+    API --> Crawler[Crawl scheduler and workers]
+    Crawler --> DB[(Embedded Turso)]
+    DB --> Changes[Durable index changes]
+    Changes --> Indexer[Index worker]
+    Indexer --> Index[(Lucene.NET)]
+    API --> Search[Query and ranking pipeline]
+    Search --> Index
+    Search --> Live[Optional live provider]
+```
+
+### Persistence and concurrency
+
+Embedded Turso 0.8.3 is the authoritative store for crawl jobs, documents, links, media and index changes. Its synchronous operations run on dedicated, bounded database workers. Callers await queue admission and completion. Write operations use explicit concurrent transactions, with fresh connections and bounded retries for conflicts.
+
+Persist document updates and corresponding index changes atomically. Cancel queued work and check cancellation between bounded native operations. The [feasibility study](phase-0/turso-feasibility.md) records the evidence and remaining deployment-platform validation.
+
+### Crawling and recovery
+
+Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsing and persistence independently and propagate backpressure. Apply destination and redirect validation, robots policies, timeouts, response-size limits and per-host controls. Persist accepted work so jobs can recover across restarts.
+
+### Indexing and search
+
+Lucene.NET is a rebuildable derived index. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. Rebuild in a separate generation, catch up and activate atomically while existing readers finish.
+
+Use bounded BM25 retrieval and top-K reranking with authority and freshness. Keep local queries independent of external provider calls, and make live search optional. Sanitize extracted content and generated snippets.
+
+### Hosting and operations
+
+Host modules in one ASP.NET Core application with independently bounded workloads, typed options, cancellation, structured logs and telemetry. Preserve the database and index in persistent storage. The initial deployment model uses one application instance per local index. Container distribution is planned for Linux amd64 and arm64.
+
+## Maintaining this document
+
+Update this architecture when module responsibilities, data ownership, interfaces, dependencies or core invariants change. Record the rationale and trade-offs in the relevant feature document and align the technical plan when its decisions change. See the [documentation guide](README.md) for feature-level records.

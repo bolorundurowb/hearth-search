@@ -42,3 +42,6 @@ logs/
 Thumbs.db
 *.tmp
 *.swp
+
+# Local Git worktrees
+/.worktrees/

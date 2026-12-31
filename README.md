@@ -23,7 +23,7 @@ Hearth Search is in early development. The architecture and visual identity are 
 
 The application targets .NET 10 and ASP.NET Core. Embedded Turso is the selected authoritative data store, using verified concurrent MVCC writes and dedicated bounded database workers. Lucene.NET provides a rebuildable local search index. AngleSharp is planned for page and media extraction.
 
-See the [technical implementation plan](TECHNICAL_PLAN.md) for module boundaries, data design, security, performance targets and delivery phases.
+See the [architecture](docs/architecture.md) for module boundaries and design decisions, and the [technical implementation plan](TECHNICAL_PLAN.md) for data design, security, performance targets and delivery phases. Browse the [documentation index](docs/README.md) for feature details.
 
 ## Development
 
@@ -62,7 +62,7 @@ When changing dependencies, review the exact package's NuGet license metadata, l
 
 Development is tracked in [GitHub issues](https://github.com/bolorundurowb/hearth-search/issues) and [milestones](https://github.com/bolorundurowb/hearth-search/milestones). The initial milestone covers source assessment and database feasibility.
 
-See [repository instructions](AGENTS.md) for implementation and verification conventions.
+See the [contribution guide](CONTRIBUTING.md) for branch, worktree and pull request conventions, and [repository instructions](AGENTS.md) for implementation and verification requirements.
 
 ## License
 
