@@ -234,6 +234,8 @@ test('mobile gallery and long right-to-left labels', async t => {
   await page.goto(address + '/#/admin');
   await page.locator('hearth-admin').waitFor();
   await capture(page, 'rtl-admin');
+  await page.setViewportSize({ width: 320, height: 720 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
 test('saved providers never grant consent and a shared URL starts locally', async t => {
