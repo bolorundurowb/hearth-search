@@ -1,6 +1,6 @@
 # Turso .NET feasibility findings
 
-Issue #3. Status: embedded concurrency verified; embedded asynchronous I/O and in-flight cancellation failed. The project owner accepted synchronous embedded database execution with dedicated bounded workers as an architectural trade-off. Embedded Turso 0.8.3 is selected.
+The tests for issue #3 confirmed that embedded Turso 0.8.3 supports concurrent access. They also showed that the provider could neither run embedded operations asynchronously nor reliably interrupt an operation in progress. The project owner accepted the trade-off of running synchronous calls on a bounded pool of dedicated workers.
 
 ## Reproduction
 
@@ -17,7 +17,7 @@ The original experiment uses the official managed provider and a disposable loca
 
 All three resolved NuGet packages are version 0.8.3 and declare MIT, as verified from their restored Nuspecs and the committed lock file:
 
-| Package | Relationship | License |
+| Package | Relationship | Licence |
 |---|---|---|
 | Turso.Data.Sqlite.Provider | Direct | MIT |
 | Turso.Data.Common | Transitive | MIT |
@@ -25,7 +25,7 @@ All three resolved NuGet packages are version 0.8.3 and declare MIT, as verified
 
 The native package lists `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` and mobile runtime assets. Only Windows x64 was executed here. Linux container support is still pending actual platform tests.
 
-Package manifests identify exact upstream revision [607bff9fd0e547a25a97b3bf06e83bcc5d99d53c](https://github.com/tursodatabase/turso/tree/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c). Its [MIT license](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/LICENSE.md) and [third-party notices](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/NOTICE.md) include MIT and Apache-2.0 terms compatible with AGPL-3.0. Preserve applicable license and copyright notices. The NuGet graph contains no other package dependencies; a complete audit of native Rust-linked dependencies and actual redistributed container contents remains required before release.
+Package manifests identify exact upstream revision [607bff9fd0e547a25a97b3bf06e83bcc5d99d53c](https://github.com/tursodatabase/turso/tree/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c). Its [MIT licence](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/LICENSE.md) and [third-party notices](https://github.com/tursodatabase/turso/blob/607bff9fd0e547a25a97b3bf06e83bcc5d99d53c/NOTICE.md) include MIT and Apache-2.0 terms compatible with AGPL-3.0. Preserve applicable licence and copyright notices. The NuGet graph contains no other package dependencies; a complete audit of native Rust-linked dependencies and actual redistributed container contents remains required before release.
 
 ## Embedded tests and measurements
 

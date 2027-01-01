@@ -1,10 +1,12 @@
 # Architecture
 
-Hearth Search is a self-hosted web search and discovery engine. The [technical implementation plan](../TECHNICAL_PLAN.md) defines the complete target design and delivery phases. This document describes the module boundaries and enduring architectural decisions, and records implementation status.
+Hearth Search is a self-hosted web search and discovery engine. The [technical implementation plan](technical-plan.md) defines the complete target design and delivery phases. This document describes the module boundaries and enduring architectural decisions, and records implementation status.
 
 ## Current implementation
 
-The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The initial Turso schema, checksum-verified migration and parameterized document storage primitives are implemented. Dedicated bounded read and write workers provide asynchronous document storage, conflict retries and transactional fixture imports. A persistent Lucene index schema and shared BM25 searcher lifecycle are implemented. The [local query pipeline](features/local-search.md) provides web, image and video search, snippets, spelling, autocomplete, SafeSearch and caching as an internal service. The crawl and durable outbox indexing pipelines and the search endpoints described below are planned. The embedded database feasibility study is complete on Windows x64.
+ASP.NET Core hosts the six .NET 10 modules in one process. At start-up, the API applies the Turso migrations and starts the [crawler](features/crawling-frontier-fetching-extraction.md) and [index worker](features/lucene-index-schema.md). It exposes health, readiness and index status endpoints.
+
+The [local search service](features/local-search.md) queries Lucene directly for web, image and video results. It also provides snippets, spelling suggestions, autocomplete, SafeSearch and caching. The public search endpoints, Angular client and optional live provider in the diagram are planned.
 
 ## Module boundaries
 
@@ -17,7 +19,7 @@ The .NET 10 solution contains six application projects. The API composition root
 | HearthSearch.Search | Query parsing, retrieval, ranking, snippets and autocomplete |
 | HearthSearch.Api | HTTP endpoints, web assets, dependency injection and background worker hosting |
 
-Core has no infrastructure dependencies. Infrastructure, Crawling, Indexing and Search depend on Core contracts. API assembles all five modules. Search reads Lucene through its own ISearcherSource interface, which API connects to the index owned by Indexing. Core holds the shared field names. Maintain these project-reference boundaries as capabilities are implemented.
+Core has no infrastructure dependencies. Infrastructure, Crawling, Indexing and Search depend on Core contracts. API assembles all five modules. Search reads Lucene through `ISearcherSource`. The API supplies `LuceneSearcherSource`, which manages the active index and keeps existing readers alive during a switch. Core holds the shared field names. Maintain these project-reference boundaries as capabilities are implemented.
 
 ## Target data flow
 
@@ -46,9 +48,9 @@ Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsi
 
 ### Indexing and search
 
-Lucene.NET is a rebuildable derived index. The [index schema and lifecycle](features/lucene-index-schema.md) define persistent fields, analyzer and schema metadata, stable identity, explicit BM25 and independent refresh and commit primitives. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. The index worker scans versioned documents in bounded transactions, replays pending changes through a sampled watermark and publishes the committed directory by replacing CURRENT. Existing readers finish on the retired generation. A persistent REBUILD file requests the same process after index loss.
+Lucene.NET is a rebuildable derived index. The [index schema and lifecycle](features/lucene-index-schema.md) define persistent fields, analyser and schema metadata, stable identity, explicit BM25 and independent refresh and commit primitives. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. The index worker scans versioned documents in bounded transactions, replays pending changes through a sampled watermark and publishes the committed directory by replacing CURRENT. Existing readers finish on the retired generation. A persistent REBUILD file requests the same process after index loss.
 
-Use bounded BM25 retrieval and top-K reranking with authority and freshness. Keep local queries independent of external provider calls, and make live search optional. Sanitize extracted content and generated snippets.
+Use bounded BM25 retrieval and top-K reranking with authority and freshness. Keep local queries independent of external provider calls, and make live search optional. Sanitise extracted content and generated snippets.
 
 ### Web frontend
 

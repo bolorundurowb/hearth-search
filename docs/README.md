@@ -1,32 +1,27 @@
 # Hearth Search documentation
 
-- [Architecture](architecture.md) describes the module boundaries and architectural decisions.
-- [Technical implementation plan](../TECHNICAL_PLAN.md) describes the target design and delivery phases.
-- [Phase 0 source audit](phase-0/ghostsearch-audit.md) records compatibility and licensing findings.
-- [Phase 0 Turso feasibility study](phase-0/turso-feasibility.md) records database experiments and results.
+Start with the [setup instructions](../README.md#development) to build the solution. The [architecture](architecture.md) explains how the modules fit together. The [technical plan](technical-plan.md) covers design decisions, performance targets and delivery phases.
 
-## Feature documentation
+## Running Hearth Search
 
-Every new feature must have a Markdown document under `docs/`, preferably `docs/features/<feature-name>.md`. Use descriptive lowercase, hyphen-separated filenames and link each new document from this index. Existing documentation may be extended where it already covers the feature.
+| Task | Guide |
+| --- | --- |
+| Start the API and check its health | [Application start-up and health checks](features/solution-scaffold.md) |
+| Set up Turso and verify migration history | [Database schema and migrations](features/database-schema.md) |
+| Save documents or import test data | [Transactional persistence and fixture import](features/transactional-persistence.md) |
+| Schedule visits, enforce host limits and extract pages | [Crawling and recovery](features/crawling-frontier-fetching-extraction.md) |
+| Monitor indexing or rebuild a lost index | [Lucene.NET schema and recovery](features/lucene-index-schema.md) |
+| Write queries and interpret results | [Local search](features/local-search.md) |
+| Compute PageRank authority and tune reranking | [Authority and freshness reranking](features/authority-and-freshness-reranking.md) |
 
-Create or update the document in the same change as the implementation. When changing a feature, first read its existing documentation and keep that record aligned with the delivered behavior. Document the following where applicable.
+## Design and research
 
-- Feature purpose, scope and linked issue or requirements.
-- Implemented behavior, user flows, configuration, API contracts and data model.
-- Module responsibilities, architectural decisions, rationale, trade-offs and invariants.
-- Operational requirements, error handling, security, recovery and compatibility considerations.
-- Verification, tests and benchmark results, including how to reproduce them.
-- Known limitations, outstanding work and decisions still requiring validation.
+- [Approved search prototype](design/hearth-search.html) (download and open offline), [Angular interface plan](features/web-frontend.md) and [design brief](frontend-design-prompt.md)
+- [GhostSearch compatibility and reuse audit](phase-0/ghostsearch-audit.md)
+- [Turso feasibility study and measurements](phase-0/turso-feasibility.md)
 
-Distinguish implemented behavior from proposed work. Link related documents and code paths so future contributors can recover context without relying on prior conversations or pull request history. Update the architecture and technical plan alongside feature documentation when architectural decisions materially change.
+## Writing documentation
 
-## Features
+Follow the [contribution guide](CONTRIBUTING.md) and write in Nigerian English (en-NG). Add or update a guide in `docs/features/` with each feature change. Use a lower-case filename with hyphens and link it from this page.
 
-- [Solution scaffold and liveness](features/solution-scaffold.md)
-- [Database schema and migrations](features/database-schema.md)
-- [Transactional persistence and fixture import](features/transactional-persistence.md)
-- [Lucene.NET index schema and compatibility](features/lucene-index-schema.md)
-- [Angular web frontend (planned)](features/web-frontend.md)
-- [Frontend interface design prompt](frontend-design-prompt.md)
-- [Local search](features/local-search.md)
-- [Authority and freshness reranking](features/authority-and-freshness-reranking.md)
+Explain who needs the feature and how to use it. Cover its contracts, configuration, defaults, dependencies, operational risks, recovery steps and known limitations. Record how to verify the behaviour and explain any design trade-offs. Clearly identify planned work. Update the architecture and technical plan when a decision changes the design.

@@ -4,11 +4,13 @@ Provide this prompt with the [logo](../assets/branding/hearth-search-logo.png), 
 
 ## Product overview
 
-Design and build a high-fidelity interactive Angular web application for Hearth Search, a modern open-source, self-hosted web search and discovery engine. Users can crawl, index and search the web on infrastructure they control and optionally query configured external search providers. The product should feel fast, trustworthy, approachable and privacy-conscious.
+Design an interactive Angular application for people who run their own search engine. Users should be able to start a crawl, monitor indexing and search the pages they have collected. Make it clear when a search will send a query to an external provider. Write interface text in Nigerian English (en-NG).
 
 ## Visual direction
 
-Create an original search interface with clean typography, generous whitespace, warm neutral surfaces, subtle borders and restrained shadows and rounded corners. Use the supplied logo and icon, ember primary actions, blue result links, and gold highlights. Keep motion subtle and purposeful. Avoid excessive gradients, glassmorphism and decorative interface elements. Consider Inter or Geist with system font fallbacks, subject to asset licensing.
+Follow the [approved prototype](design/hearth-search.html) and [typography guide](features/web-frontend.md#approved-design). Use Plus Jakarta Sans for the wordmark, headings and result titles, Instrument Sans for controls and body text, and Geist Mono for URLs and technical details. Serve all three locally with system fallbacks.
+
+Keep the layered landscape on the homepage and the compact results list on a plain background. Use warm neutral surfaces, subtle borders, rounded corners, ember primary actions, blue result links and gold highlights. Keep motion subtle and purposeful.
 
 | Role | Light | Dark |
 | --- | --- | --- |
@@ -25,12 +27,12 @@ Use the supplied CSS tokens for success (#4F7A5A), warning (#B7791F) and error (
 
 ## Screens
 
-1. **Search homepage.** Prominent logo, centered search input, keyboard-accessible autocomplete, Web/Images/Videos categories, Local/Live/Blended source modes with Local as default, settings, theme selection, administration navigation and a corresponding-source link in the footer.
+1. **Search homepage.** Prominent logo, centred search input, keyboard-accessible autocomplete, Web/Images/Videos categories, Local/Live/Blended source modes with Local as default, settings, theme selection, administration navigation and a corresponding-source link in the footer.
 2. **Web results.** Compact persistent search header, categories, filters, source selection, result count and timing where available, result titles, favicons, domains, URLs, highlighted snippets, source attribution and pagination.
 3. **Image results.** Responsive image grid with natural aspect ratios, titles, sources, accessible expanded previews, links to the originating page and original image, and missing-image states.
 4. **Video results.** Thumbnails, durations where available, titles, descriptions and source attribution, accessible previews and links to original sources.
 5. **Search preferences.** System/light/dark theme, SafeSearch, default source, available external provider selection, explicit notice when queries are forwarded externally and persistent preferences.
-6. **Administration overview.** Readiness and index health, document count, indexing progress and lag, active crawl jobs and recent failures, with clear navigation to management views where authorized and supported.
+6. **Administration overview.** Readiness and index health, document count, indexing progress and lag, active crawl jobs and recent failures, with clear navigation to management views where authorised and supported.
 7. **Crawl management.** Seed URL submission, supported crawl limits and depth, validation feedback, job history and details where supported, discovered/queued/fetched/indexed/failed counters, progress and cancellation.
 8. **Index management.** Index status, generation, document statistics, refresh and rebuild controls, progress and confirmation dialogs.
 
@@ -52,8 +54,8 @@ Show loading and skeleton states, empty results, autocomplete, invalid inputs, f
 - Use reusable UI components with semantic HTML, CSS custom properties from the supplied theme tokens, Flexbox and Grid.
 - Produce a client-rendered Angular application that builds to static browser assets for ASP.NET Core .NET 10 hosting. Use same-origin REST requests.
 - Use realistic mock data with clear service integration points for search, autocomplete, crawl creation/status/cancellation, index refresh/status and health endpoints. Treat additional dashboard capabilities as design proposals pending backend contracts.
-- Keep credentials and server configuration exclusively server-side, and show administrative controls only where authorized. The backend enforces authorization.
-- Keep dependencies minimal and use assets with compatible open-source licenses. Avoid third-party tracking.
+- Keep credentials and server configuration exclusively server-side, and show administrative controls only where authorised. The backend enforces authorisation.
+- Keep dependencies minimal and use assets with compatible open-source licences. Avoid third-party tracking.
 
 ## Deliverables
 

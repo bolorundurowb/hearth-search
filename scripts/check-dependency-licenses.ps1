@@ -2,7 +2,7 @@
 # Run after restoring with --locked-mode.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$reviewed = Get-Content (Join-Path $root 'dependency-licenses.json') -Raw | ConvertFrom-Json
+$reviewed = Get-Content (Join-Path $PSScriptRoot 'dependency-licenses.json') -Raw | ConvertFrom-Json
 $approved = @{}
 foreach ($package in $reviewed) {
     if ($package.license -notin @('MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause')) {

@@ -1,10 +1,12 @@
 # Lucene.NET index schema and compatibility
 
-Implements [issue 13](https://github.com/bolorundurowb/hearth-search/issues/13). The derived index uses Lucene.NET 4.8.0-beta00018 on .NET 10. Turso remains the authoritative store for document identity and content. The Core IndexedDocument and IndexedMedia records describe the index input and retrieved display data without a Lucene dependency.
+Turso owns document identity and content. Hearth Search builds a local Lucene.NET 4.8.0-beta00018 index on .NET 10 for fast retrieval. Core defines `IndexedDocument` and `IndexedMedia` so callers can supply content and read display data without depending on Lucene.
+
+See [the schema](https://github.com/bolorundurowb/hearth-search/issues/13), [generation switching](https://github.com/bolorundurowb/hearth-search/issues/16) and [recovery tests](https://github.com/bolorundurowb/hearth-search/issues/17) for the original requirements.
 
 ## Schema
 
-Schema and analyzer version 1 are persisted in Lucene commit metadata. A directory with missing or incompatible metadata is rejected so the caller can rebuild into another directory from the authoritative store. The current schema uses the following field names.
+Schema and analyser version 1 are persisted in Lucene commit metadata. A directory with missing or incompatible metadata is rejected so the caller can rebuild into another directory from the authoritative store. The current schema uses the following field names.
 
 | Field | Index representation | Stored data |
 | --- | --- | --- |
@@ -25,13 +27,13 @@ Schema and analyzer version 1 are persisted in Lucene commit metadata. A directo
 | authority | Double range, double doc values | Nonnegative finite authority score |
 | updated_at | Int64 range, numeric doc values | Unix-millisecond update timestamp |
 
-Text fields use StandardAnalyzer with an empty stop-word set to preserve phrase terms across languages. Exact fields use keyword analysis and index their original normalized values as single terms. Both writer and each acquired searcher use explicit BM25Similarity with the Lucene defaults. Query-time field weights, item-level media matching and SafeSearch are described in [local search](local-search.md). Field names are defined in Core so that Search can use them without depending on Indexing.
+Text fields use StandardAnalyzer with an empty stop-word set to preserve phrase terms across languages. Exact fields use keyword analysis and index their original normalised values as single terms. Both writer and each acquired searcher use explicit BM25Similarity with the Lucene defaults. Query-time field weights, item-level media matching and SafeSearch are described in [local search](local-search.md). Field names are defined in Core so that Search can use them without depending on Indexing.
 
 ## Lifecycle and integration
 
-The API registers one LuceneSearcherSource singleton managing LuceneIndex instances using IndexingOptions.Path (default data/index). The index opens an FSDirectory and owns a long-lived IndexWriter, analyzer and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
+The API registers one LuceneSearcherSource singleton managing LuceneIndex instances using IndexingOptions.Path (default data/index). The index opens an FSDirectory and owns a long-lived IndexWriter, analyser and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
 
-Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. An overload also supplies the snapshot generation, which increases when a refresh publishes changes and is used to invalidate cached responses. It is not stable across restarts. Callers materialize results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
+Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. An overload also supplies the snapshot generation, which increases when a refresh publishes changes and is used to invalidate cached responses. It is not stable across restarts. Callers materialise results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
 
 ## Incremental indexing
 
@@ -39,7 +41,7 @@ The API runs one IndexWorker after migration. It reads pending changes in sequen
 
 Indexing RefreshInterval controls reader visibility. CommitInterval controls durability, with earlier commits for backlog and shutdown. Only committed batches receive processed_at timestamps. An interruption between commit and acknowledgement repeats stable-ID updates on restart. A failed batch stays pending and retries after one second. Persistent failures block later changes.
 
-GET /api/index/status returns the Lucene commit generation, schema and analyzer versions, acknowledged sequence checkpoint, pending event count at last sampling, and process-local stale and failure counts. The status also reports the active directory name, whether a rebuild is running and how many documents the last or current scan loaded. Commit numbers are local to each directory.
+Use `GET /api/index/status` to check the active directory, Lucene commit number, schema and analyser versions, last acknowledged sequence and most recent pending count. Commit numbers apply within one directory. Stale event and failure counts reset when the process restarts. During a rebuild, the status shows how many documents the worker has scanned. The final count remains available until the next rebuild.
 
 ## Rebuild and loss recovery
 
@@ -49,30 +51,30 @@ On first start, upgrade from a flat index, or restart with a missing active inde
 
 The single index worker scans Turso by document ID up to the initial maximum ID. Each bounded transaction loads current content and media and excludes rows covered by newer delete events. Crawling can continue. After the scan the worker samples the outbox high watermark and replays pending events through it in bounded batches using the normal version checks. Acknowledgements pause during the rebuild, so changes behind the scan cursor stay available. Normal indexing resumes with idempotent replay and handles later changes.
 
-The worker commits and refreshes a separate directory before replacing CURRENT by same-directory rename. New queries then use the new snapshot. Existing queries keep their original reader until release. The query analyzer lives across switches. Failed builds leave the request for retry. A restart after publication but before request removal can repeat the build safely. Allow disk space for both generations and pending changes. Retired managed generations are removed after readers drain. The original flat files and directories orphaned by abrupt termination can remain on disk. Check CURRENT before offline cleanup.
+The worker commits and refreshes a separate directory before replacing CURRENT by same-directory rename. New queries then use the new snapshot. Existing queries keep their original reader until release. The query analyser lives across switches. Failed builds leave the request for retry. A restart after publication but before request removal can repeat the build safely. Allow disk space for both generations and pending changes. Retired managed generations are removed after readers drain. The original flat files and directories orphaned by abrupt termination can remain on disk. Check CURRENT before offline cleanup.
 
 Tests hold a reader through activation, cancel a candidate, reopen the published generation, restore acknowledged data after index loss and exit a child process after commit before acknowledgement. They also exercise stale updates and deletes with single-row batches.
 
-The Windows x64 Release index benchmark processed 10,000 documents including commit and refresh in 1.364 seconds (7,331 documents/s), with p95 of 0.025 ms for 500 top-ten queries. This measures Lucene directly and excludes Turso scanning and generation switching.
+A later Windows x64 Release run during recovery testing processed 10,000 documents including commit and refresh in 1.364 seconds (7,331 documents/s), with p95 of 0.025 ms for 500 top-ten queries. This measures Lucene directly and excludes Turso scanning and generation switching.
 
 ## Dependency review
 
 The [pinned Lucene.NET package](https://www.nuget.org/packages/Lucene.Net/4.8.0-beta00018) and [analysis package](https://www.nuget.org/packages/Lucene.Net.Analysis.Common/4.8.0-beta00018) both target .NET 8 and compatible frameworks. The .NET 10 solution restores and executes the net8.0 assemblies.
 
-| Package | Exact version | License |
+| Package | Exact version | Licence |
 | --- | --- | --- |
 | Lucene.Net | 4.8.0-beta00018 | Apache-2.0 |
 | Lucene.Net.Analysis.Common | 4.8.0-beta00018 | Apache-2.0 |
 | J2N | 2.1.0 | Apache-2.0 |
 | Microsoft.Extensions.Configuration.Abstractions | 8.0.0 (indexing project only) | MIT |
 
-The remaining resolved dependencies are already reviewed Microsoft.Extensions packages. The exact package manifests, packaged license and notice texts, and lock-file hashes were checked. The two Lucene packages contain identical license files and Apache notices. Retain [Lucene license and bundled source notices](../licenses/lucene-net-license.txt), [Apache notice](../licenses/lucene-net-notice.txt) and [J2N license](../licenses/j2n-license.txt) in distributions using these packages. Lucene's license file also records upstream Unicode, Python, BSD and MIT material and other notices; retain the complete file. No new native libraries are introduced. Full redistribution auditing remains a release requirement.
+The remaining resolved dependencies are already reviewed Microsoft.Extensions packages. The exact package manifests, packaged licence and notice texts, and lock-file hashes were checked. The two Lucene packages contain identical licence files and Apache notices. Retain [Lucene licence and bundled source notices](../licenses/lucene-net-license.txt), [Apache notice](../licenses/lucene-net-notice.txt) and [J2N licence](../licenses/j2n-license.txt) in distributions using these packages. Lucene's licence file also records upstream Unicode, Python, BSD and MIT material and other notices; retain the complete file. No new native libraries are introduced. Full redistribution auditing remains a release requirement.
 
 ## Verification and benchmark
 
-Integration tests use temporary persistent directories and cover exact filters, tokenized text, stored media, numeric range and sort fields, explicit BM25, commit/refresh behavior, rollback of uncommitted changes, reopening, reader snapshots during concurrent updates, foreign schema rejection and composition-root singleton registration.
+Integration tests use temporary persistent directories and cover exact filters, tokenised text, stored media, numeric range and sort fields, explicit BM25, commit/refresh behaviour, rollback of uncommitted changes, reopening, reader snapshots during concurrent updates, foreign schema rejection and composition-root singleton registration.
 
-The Release build and all 37 tests passed on Windows x64. Reproduce the synthetic benchmark from the repository root:
+The original schema verification run passed all 37 tests on Windows x64. To reproduce that benchmark, run the following command from the repository root.
 
 ~~~sh
 dotnet run --project tests/HearthSearch.Benchmarks -c Release --no-build --no-restore -- --index
