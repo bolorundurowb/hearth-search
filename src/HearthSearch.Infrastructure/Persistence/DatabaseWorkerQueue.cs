@@ -1,9 +1,14 @@
+using System.Diagnostics.Metrics;
 using System.Threading.Channels;
+using HearthSearch.Core.Diagnostics;
 
 namespace HearthSearch.Infrastructure.Persistence;
 
 internal sealed class DatabaseWorkerQueue : IAsyncDisposable
 {
+    private static readonly UpDownCounter<int> QueuedItems = HearthSearchTelemetry.Meter.CreateUpDownCounter<int>(
+        "database.queue.items", "{operation}", "Database operations accepted by a queue and not yet started.");
+
     private readonly Channel<Action> queue;
     private readonly Task[] workers;
 
@@ -50,6 +55,7 @@ internal sealed class DatabaseWorkerQueue : IAsyncDisposable
                 completion.TrySetException(exception);
             }
         }, cancellationToken).ConfigureAwait(false);
+        QueuedItems.Add(1);
 
         return await completion.Task.ConfigureAwait(false);
     }
@@ -58,7 +64,10 @@ internal sealed class DatabaseWorkerQueue : IAsyncDisposable
     {
         while (queue.Reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
             if (queue.Reader.TryRead(out var work))
+            {
+                QueuedItems.Add(-1);
                 work();
+            }
     }
 
     public async ValueTask DisposeAsync()

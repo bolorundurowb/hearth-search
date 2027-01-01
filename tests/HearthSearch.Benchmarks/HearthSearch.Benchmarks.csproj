@@ -4,6 +4,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/HearthSearch.Api/HearthSearch.Api.csproj" />
     <ProjectReference Include="../../src/HearthSearch.Core/HearthSearch.Core.csproj" />
     <ProjectReference Include="../../src/HearthSearch.Infrastructure/HearthSearch.Infrastructure.csproj" />
     <ProjectReference Include="../../src/HearthSearch.Indexing/HearthSearch.Indexing.csproj" />
