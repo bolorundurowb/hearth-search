@@ -1,8 +1,10 @@
 # Local search
 
-Implements issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21) and [22](https://github.com/bolorundurowb/hearth-search/issues/22). Local search answers web, image and video queries and autocomplete requests from the Lucene index alone. It does not read Turso or contact external services.
+Use `ISearchService` for web, image and video searches or autocomplete. Each request reads only the local Lucene index, so it needs neither a Turso query nor a call to an external provider.
 
-The feature is available inside the application as `ISearchService`. HTTP endpoints are planned in [issue 23](https://github.com/bolorundurowb/hearth-search/issues/23).
+The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21) and [22](https://github.com/bolorundurowb/hearth-search/issues/22).
+
+The public HTTP endpoints are planned in [issue 23](https://github.com/bolorundurowb/hearth-search/issues/23).
 
 ## Structure
 
@@ -10,7 +12,7 @@ The feature is available inside the application as `ISearchService`. HTTP endpoi
 - Search implements the query pipeline. It reads the index through its own `ISearcherSource` interface, so it still depends only on Core.
 - API connects that interface to `LuceneIndex` with `LuceneSearcherSource`.
 
-Each request runs against one index snapshot. Lucene queries are synchronous, so they run on the thread pool, and a configurable limit controls how many run at once. Cancellation is checked while waiting and between steps. A Lucene query that has already started is not interrupted.
+A request uses one snapshot, even if the index changes while the query runs. The thread pool runs synchronous Lucene queries up to the configured concurrency limit. Cancellation takes effect in the queue or between steps. A Lucene call already in progress runs to completion.
 
 ## Query language
 
@@ -99,7 +101,7 @@ These figures do not include HTTP, crawling or concurrent load. [Issue 28](https
 
 ## Known limitations
 
-- The index receives content only after the indexing worker in [issue 14](https://github.com/bolorundurowb/hearth-search/issues/14) is implemented.
+- Newly crawled pages become searchable after the [index worker](lucene-index-schema.md#incremental-indexing) applies the pending changes and refreshes the reader.
 - There is no stemming or synonym expansion, so "stove" does not match "stoves".
 - List-style snippets for procedural questions are not available because the index does not store page lists.
 - Subdomain filters examine every distinct host in the index, so their cost grows with the number of hosts.

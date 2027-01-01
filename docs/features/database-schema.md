@@ -1,10 +1,12 @@
 # Database schema and migrations
 
-Implements [issue 5](https://github.com/bolorundurowb/hearth-search/issues/5) using the embedded Turso provider pinned to 0.8.3.
+Hearth Search stores crawl jobs, documents and pending index changes in Turso. The schema for [issue 5](https://github.com/bolorundurowb/hearth-search/issues/5) uses version 0.8.3 of the embedded provider.
 
-## Initialization and storage
+## Initialisation and storage
 
-Run SchemaMigrator.Migrate(path, cancellationToken) once during initialization before admitting database work. The caller supplies the database file path and creates its parent directory if needed. The migrator enables MVCC and runs the initial DDL and migration history insert in one transaction. Turso 0.8.3 requires an exclusive transaction for DDL (BEGIN); regular document writes use BEGIN CONCURRENT. A failed or cancelled migration rolls back. A subsequent invocation verifies the recorded SHA-256 checksum of the immutable migration statements and rejects changed or unsupported history.
+Create the parent directory for the database file, then call `SchemaMigrator.Migrate(path, cancellationToken)` before accepting work. The migrator enables MVCC and records the initial schema and its migration history in one transaction.
+
+Turso 0.8.3 requires an exclusive transaction (`BEGIN`) for schema changes. Document writes use `BEGIN CONCURRENT`. If a migration fails or you cancel it, Turso rolls it back. On subsequent runs, the migrator checks the SHA-256 checksum of each recorded migration and rejects altered statements or unsupported history.
 
 The initial migration defines these tables.
 
@@ -28,4 +30,4 @@ The Core document storage contract exposes URL lookup and version-aware upsert. 
 
 The migration and document operations are synchronous worker-level primitives. API startup migration, bounded workers, conflict retries and batch imports are described in [transactional persistence and fixture import](transactional-persistence.md). Call synchronous operations only on dedicated database workers.
 
-Integration tests use temporary real Turso databases to verify schema creation, repeated migration, checksum mismatch rejection, parameter binding and version-aware document/outbox writes. The complete Release test suite passed on Windows x64. Linux deployment validation and native dependency redistribution review remain release requirements. See the [Turso feasibility study](../phase-0/turso-feasibility.md) for the verified package versions, licenses and native dependency review status.
+Integration tests use temporary real Turso databases to verify schema creation, repeated migration, checksum mismatch rejection, parameter binding and version-aware document/outbox writes. The complete Release test suite passed on Windows x64. Linux deployment validation and native dependency redistribution review remain release requirements. See the [Turso feasibility study](../phase-0/turso-feasibility.md) for the verified package versions, licences and native dependency review status.
