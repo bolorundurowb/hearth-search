@@ -10,9 +10,9 @@ internal sealed record PageMetadata(string[] Headings, string? Language, string?
 internal sealed partial class CrawlFrontierStorage
 {
     public FetchRequest Prepare(CrawlLease lease, CancellationToken token) =>
-        Write(connection =>
+        ReadSnapshot(connection =>
         {
-            var job = ReadJob(connection, lease.JobId)!;
+            var job = ReadJob(connection, lease.JobId, countEntries: false)!;
             PageMetadata? metadata = null;
             Read(connection, "SELECT metadata FROM documents WHERE canonical_url = $url AND metadata IS NOT NULL",
                 row => metadata = JsonSerializer.Deserialize<PageMetadata>(row.GetString(0)),
@@ -39,7 +39,7 @@ internal sealed partial class CrawlFrontierStorage
                 return true;
             }
 
-            var definition = ReadJob(connection, lease.JobId)!.Definition;
+            var definition = ReadJob(connection, lease.JobId, countEntries: false)!.Definition;
             var url = page.CanonicalUrl == result.FinalUrl && definition.Scope.Allows(page.CanonicalUrl)
                 ? page.CanonicalUrl : lease.Url;
             string id = Guid.NewGuid().ToString("N");

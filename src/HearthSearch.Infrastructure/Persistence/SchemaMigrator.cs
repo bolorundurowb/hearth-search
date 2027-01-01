@@ -7,7 +7,8 @@ namespace HearthSearch.Infrastructure.Persistence;
 public static class SchemaMigrator
 {
     // Append new migrations. Applied statements are verified by checksum and must not change.
-    private static readonly string[][] Migrations = [InitialSchema.Statements, FrontierSchedulingSchema.Statements];
+    private static readonly string[][] Migrations =
+        [InitialSchema.Statements, FrontierSchedulingSchema.Statements, OutboxSequenceSchema.Statements];
 
     public static void Migrate(string path, CancellationToken cancellationToken = default)
     {

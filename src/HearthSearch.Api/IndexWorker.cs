@@ -21,6 +21,13 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
     private volatile IndexStatus status = new(0, 0, 0, 0, 0);
     public IndexStatus Status => status;
     private int refreshRequested;
+
+    // Changes applied to the index writer but not yet durable. They stay pending in the database
+    // until a commit succeeds, so an interruption only repeats them.
+    private readonly List<long> applied = [];
+    private long appliedStale;
+    private long pending;
+
     public void RequestRefresh() => Interlocked.Exchange(ref refreshRequested, 1);
 
     public async ValueTask DisposeAsync()
@@ -34,22 +41,36 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
         var options = configuration.Value;
         var refresh = clock.GetUtcNow() + options.RefreshInterval;
         var commit = clock.GetUtcNow() + options.CommitInterval;
-        IndexBatch? batch = null;
+        long after = 0;
         try
         {
             while (!token.IsCancellationRequested)
             {
                 try
                 {
-                    if (batch is null)
+                    bool more = false;
+                    if (applied.Count == 0)
                     {
+                        // A transaction can commit a lower sequence after a higher one was read, so
+                        // every cycle starts again from the oldest pending change.
+                        after = 0;
                         if (File.Exists(source.RequestPath))
                             await RebuildAsync(token);
-                        var next = await outbox.ReadAsync(token);
-                        status = status with { Pending = next.Pending, Checkpoint = next.Checkpoint, Generation = Index.Generation, Active = source.Name };
-                        Apply(Index, next, token);
-                        if (next.Changes.Count > 0)
-                            batch = next;
+                    }
+                    if (applied.Count < options.MaximumUncommittedChanges)
+                    {
+                        var batch = await outbox.ReadAsync(token, after);
+                        if (after == 0)
+                        {
+                            pending = batch.Pending;
+                            status = status with { Checkpoint = batch.Checkpoint };
+                        }
+                        Apply(Index, batch, token);
+                        Track(batch);
+                        if (batch.Changes.Count > 0)
+                            after = batch.Changes[^1].Sequence;
+                        more = batch.More;
+                        status = status with { Pending = pending, Generation = Index.Generation, Active = source.Name };
                     }
                     var now = clock.GetUtcNow();
                     if (Interlocked.Exchange(ref refreshRequested, 0) != 0 || now >= refresh)
@@ -57,16 +78,13 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
                         Index.Refresh(token);
                         refresh = now + options.RefreshInterval;
                     }
-                    if (now >= commit || batch?.Pending > batch?.Changes.Count)
+                    if (now >= commit || applied.Count >= options.MaximumUncommittedChanges)
                     {
-                        if (batch is not null)
-                        {
-                            await CommitAsync(batch, token);
-                            batch = null;
-                        }
+                        await CommitAsync(token);
                         commit = now + options.CommitInterval;
                     }
-                    await Task.Delay(100, token);
+                    if (!more)
+                        await Task.Delay(100, token);
                 }
                 catch (Exception error) when (!token.IsCancellationRequested)
                 {
@@ -78,8 +96,7 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
         }
         finally
         {
-            if (batch is not null)
-                await CommitAsync(batch, CancellationToken.None);
+            await CommitAsync(CancellationToken.None);
         }
     }
 
@@ -113,10 +130,21 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
                     if (replay.Changes.Count == 0)
                         break;
                     Apply(candidate, replay, token);
+                    if (after == 0)
+                        pending = replay.Pending;
+                    Track(replay);
                     after = replay.Changes[^1].Sequence;
                 }
             }, token);
+            await AcknowledgeAsync(token);
             logger.LogInformation("Activated index generation {Generation}", source.Name);
+        }
+        catch
+        {
+            // The candidate was discarded, or its changes will be applied again to the active index.
+            applied.Clear();
+            appliedStale = 0;
+            throw;
         }
         finally
         {
@@ -135,16 +163,35 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
         }
     }
 
-    private async Task CommitAsync(IndexBatch batch, CancellationToken token)
+    private void Track(IndexBatch batch)
     {
+        applied.AddRange(batch.Changes.Select(change => change.Sequence));
+        appliedStale += batch.Changes.Count(change => change.Stale);
+        pending = Math.Max(pending, applied.Count);
+    }
+
+    private async Task CommitAsync(CancellationToken token)
+    {
+        if (applied.Count == 0)
+            return;
         Index.Commit(token);
-        await outbox.AcknowledgeAsync(batch, token);
+        await AcknowledgeAsync(token);
+    }
+
+    private async Task AcknowledgeAsync(CancellationToken token)
+    {
+        if (applied.Count == 0)
+            return;
+        await outbox.AcknowledgeAsync(applied, token);
+        pending -= applied.Count;
         status = status with
         {
             Generation = Index.Generation,
-            Checkpoint = batch.Changes[^1].Sequence,
-            Pending = batch.Pending - batch.Changes.Count,
-            Stale = status.Stale + batch.Changes.Count(change => change.Stale)
+            Checkpoint = applied[^1],
+            Pending = pending,
+            Stale = status.Stale + appliedStale
         };
+        applied.Clear();
+        appliedStale = 0;
     }
 }
