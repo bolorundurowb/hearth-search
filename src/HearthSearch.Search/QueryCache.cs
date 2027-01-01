@@ -4,7 +4,7 @@ using HearthSearch.Core.Search;
 namespace HearthSearch.Search;
 
 internal sealed record QueryCacheKey(
-    string Query, SearchType Type, int Page, bool SafeSearch, string? Language, string? PrivacyScope, string Source);
+    string Query, SearchType Type, int Page, bool SafeSearch, string? Language, string? PrivacyScope, string Source, SearchFilters? Filters = null);
 
 // Holds responses for the newest index generation only. Older responses are dropped as soon as
 // a newer generation is seen, so they cannot occupy capacity until they expire.

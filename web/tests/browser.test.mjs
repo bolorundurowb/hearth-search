@@ -281,6 +281,7 @@ test('external searches need an explicit choice that a shared link cannot make',
   await page.getByLabel('Source', { exact: true }).selectOption('live');
   await page.getByText('Search will send your query to Example via gateway.example.').waitFor();
   await page.getByRole('button', { name: 'Run search' }).click();
+  await page.getByRole('button', { name: 'Allow and search' }).click();
   await page.getByText('External search unavailable. Showing local results only.').waitFor();
   assert.deepEqual(requests.at(-1), ['live', 'Example']);
 });
@@ -377,6 +378,15 @@ for (const colorScheme of ['light', 'dark'])
         assert.ok(overflow <= 0, `${view} scrolls sideways by ${overflow} pixels`);
       };
       await check('home');
+      await page.getByRole('link', { name: 'Preferences' }).click();
+      await page.getByRole('heading', { name: 'Search preferences' }).waitFor();
+      await check('preferences');
+      await page.getByRole('link', { name: '← Back to search' }).click();
+      for (const name of ['Filters', 'Shortcuts', 'Saved and recent']) {
+        await page.getByRole('button', { name, exact: true }).click();
+        await check(name);
+        await page.keyboard.press('Escape');
+      }
       for (const name of ['Appearance', 'Search source', 'Privacy']) {
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         await check('settings');
@@ -390,6 +400,9 @@ for (const colorScheme of ['light', 'dark'])
       await check('suggestions');
       await search(page, 'bread oven');
       await check('web results');
+      await page.getByRole('button', { name: 'Report', exact: true }).first().click();
+      await check('report preview');
+      await page.keyboard.press('Escape');
       await search(page, 'kiln');
       await page.getByRole('button', { name: 'Images' }).click();
       await page.getByRole('button', { name: 'Clay kiln at dusk' }).click();

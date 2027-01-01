@@ -43,6 +43,11 @@ internal static class SearchBenchmark
             await MeasureAsync("Autocomplete", () => service.SuggestAsync(
                 new SuggestionRequest(Word()[..3]), CancellationToken.None));
 
+            var day = new DateOnly(1970, 1, 1);
+            await MeasureAsync("Domain, language and date", () => service.SearchAsync(
+                new SearchRequest(Word(), Language: "en",
+                    Filters: new($"host{random.Next(500)}.example", day, day)), CancellationToken.None));
+
             Task Search(string query, SearchType type = SearchType.Web) =>
                 service.SearchAsync(new SearchRequest(query, type), CancellationToken.None);
         }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -42,19 +43,29 @@ public static class BrowserEndpoints
         });
         api.MapGet("/search", async Task<IResult> (string q, SearchRouter router, HttpContext context,
             CancellationToken token, string type = "web", string mode = "local",
-            int page = 1, bool safeSearch = true, string? language = null) =>
+            int page = 1, bool safeSearch = true, string? language = null,
+            string? domain = null, string? from = null, string? to = null) =>
         {
             if (string.IsNullOrWhiteSpace(q) || q.Length > search.MaximumQueryLength || language?.Length > 32 ||
                 !TryName<SearchType>(type, out var kind) || !TryName<SearchMode>(mode, out var origin) ||
                 page is < 1 or > 100 || (kind != SearchType.Web && page != 1))
                 return Results.BadRequest();
 
+            if (!TryDate(from, out var start) || !TryDate(to, out var end) || start > end ||
+                (domain != null && (domain.Length > 253 || !System.Text.RegularExpressions.Regex.IsMatch(domain,
+                    @"\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\z"))) ||
+                (language != null && !System.Text.RegularExpressions.Regex.IsMatch(language, @"\A[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*\z")) ||
+                (origin != SearchMode.Local && (domain != null || from != null || to != null)))
+                return Results.BadRequest();
+
+            var filters = domain == null && start == null && end == null ? null :
+                new SearchFilters(domain?.ToLowerInvariant(), start, end);
             string engine = context.Request.Headers["X-Hearth-Forward"].ToString();
             if (origin != SearchMode.Local && (!options.AllowForwarding ||
                 !options.Engines.Any(e => e.Name == engine && e.For(kind) != null)))
                 return Results.StatusCode(403);
 
-            var (response, fallback) = await router.RouteAsync(new(q, kind, page, safeSearch, language), origin, engine, token);
+            var (response, fallback) = await router.RouteAsync(new(q, kind, page, safeSearch, language, Filters: filters), origin, engine, token);
             context.Response.Headers.CacheControl = "no-store";
             if (fallback) context.Response.Headers["X-Hearth-Fallback"] = "local";
             return Results.Ok(response);
@@ -79,6 +90,7 @@ public static class BrowserEndpoints
                 Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + options.AdminToken))
                 ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
         });
+        if (options.AdminToken != null) ReportEndpoints.Map(api, admin);
         admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, ICrawlFrontier frontier,
             IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
         {
@@ -106,6 +118,16 @@ public static class BrowserEndpoints
             else return Results.BadRequest();
             return Results.Accepted("/api/index/status");
         });
+    }
+
+    private static bool TryDate(string? value, out DateOnly? date)
+    {
+        date = null;
+        if (value is null) return true;
+        if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            return false;
+        date = parsed;
+        return true;
     }
 
     private static bool TryName<T>(string name, out T value) where T : struct, Enum =>

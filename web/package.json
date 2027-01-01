@@ -14,7 +14,7 @@
   },
   "scripts": {
     "build": "ngc -p tsconfig.json && node build.mjs",
-    "test": "node --test tests/browser.test.mjs"
+    "test": "node --test tests/*.test.mjs"
   },
   "private": true,
   "devDependencies": {

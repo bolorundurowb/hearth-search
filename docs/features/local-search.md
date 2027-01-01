@@ -14,6 +14,8 @@ The [public HTTP endpoints](search-api.md) default to this local pipeline.
 
 A request uses one snapshot, even if the index changes while the query runs. The thread pool runs synchronous Lucene queries up to the configured concurrency limit. Cancellation takes effect in the queue or between steps. A Lucene call already in progress runs to completion.
 
+[Advanced filters](search-api.md#advanced-filters) use the existing exact language, host and numeric update fields before selecting ranking candidates. Media inherits its parent document’s filters. No index schema change is required.
+
 ## Query language
 
 | Syntax | Meaning |
@@ -59,7 +61,7 @@ The list is applied when querying, so a configuration change needs a restart but
 
 ## Caching
 
-Responses are cached in memory by normalised query, result type, page, SafeSearch setting, language, privacy scope and source. The cache holds only the newest index generation and is emptied when a newer one is seen. Entries also expire after `CacheDuration`, and the least recently used entry is removed when the cache is full.
+Responses are cached in memory by normalised query, result type, page, SafeSearch setting, language, domain, date range, privacy scope and source. The cache holds only the newest index generation and is emptied when a newer one is seen. Entries also expire after `CacheDuration`, and the least recently used entry is removed when the cache is full.
 
 While crawling publishes changes every second, cached responses are short-lived. That is the cost of never serving results from an outdated index.
 
@@ -96,6 +98,8 @@ Results on Windows x64, .NET 10.0.16 and 20 logical processors, with 10,000 synt
 | Misspelled word | 2.766 ms | 6.075 ms | 11.173 ms |
 | Images | 5.577 ms | 8.722 ms | 11.050 ms |
 | Autocomplete | 0.751 ms | 4.747 ms | 6.129 ms |
+
+On 1 January 2027 the combined domain, language and UTC date benchmark measured 1.069 ms p50, 8.277 ms p95 and 9.608 ms p99 on Windows x64 with .NET 10.0.16 and 20 logical processors. This additional row uses 500 uncached requests on 10,000 synthetic documents. All positive fixture timestamps fall on the selected day.
 
 These figures do not include HTTP, crawling or concurrent load. The [mixed workload](mixed-workload.md) measures searches over HTTP during a crawl.
 

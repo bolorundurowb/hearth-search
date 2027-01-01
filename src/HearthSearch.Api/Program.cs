@@ -9,6 +9,7 @@ using HearthSearch.Infrastructure.Persistence;
 using HearthSearch.Infrastructure;
 using HearthSearch.Search;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -99,7 +100,20 @@ public static class Program
         builder.Services.AddHealthChecks();
         builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 
+        builder.Services.AddSingleton(services => new ReportStore(
+            services.GetRequiredService<IOptions<DatabaseOptions>>().Value, services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHostedService<ReportRetention>();
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = 429;
+            options.AddFixedWindowLimiter("reports", limit =>
+            {
+                limit.Window = TimeSpan.FromMinutes(1);
+                limit.PermitLimit = 10;
+            });
+        });
         var app = builder.Build();
+        app.UseRateLimiter();
 
         // Liveness reports only that the process is running. Dependency checks
         // registered later belong to readiness, so a failing dependency does

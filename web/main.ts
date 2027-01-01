@@ -14,7 +14,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, of, switchMap, timer, Subject, takeUntil, startWith } from 'rxjs';
 import { Landscape } from './landscape';
 
-type Kind = 'web' | 'images' | 'videos';
+import { FormsModule } from '@angular/forms';
+import { distinctUntilChanged, tap } from 'rxjs';
+import { Device, Entry, Filters, filtersOf, Kind, kinds, webUrl } from './device';
+import { date, locale, number, setLocale, t } from './locale';
 interface Engine {
   name: string;
   web: string;
@@ -40,6 +43,8 @@ interface Hit {
   alt: string;
   thumbnail: string;
   duration: number;
+  width?: number;
+  height?: number;
 }
 interface Results {
   results: Hit[];
@@ -52,7 +57,7 @@ interface Results {
 
 @Component({
   selector: 'hearth-search',
-  imports: [RouterLink, ReactiveFormsModule, Landscape],
+  imports: [RouterLink, ReactiveFormsModule, FormsModule, Landscape],
   templateUrl: './search.html',
   host: { '[class.results]': '!!term()' },
 })
@@ -71,7 +76,30 @@ class Search {
   readonly input = viewChild.required<ElementRef<HTMLInputElement>>('field');
   readonly query = new FormControl('', { nonNullable: true });
   readonly safe = new FormControl(true, { nonNullable: true });
-  readonly types: Kind[] = ['web', 'images', 'videos'];
+  readonly types = kinds;
+  readonly device = new Device();
+  readonly t = t;
+  readonly date = date;
+  readonly number = number;
+  readonly locale = locale;
+  readonly lists = ['saved', 'recent'] as const;
+  preferences = signal(false);
+  message = signal('');
+  filters: Filters = {};
+  draft: Filters = {};
+  filterError = '';
+  consent = '';
+  readonly permission = viewChild<ElementRef<HTMLDialogElement>>('permission');
+  pending?: { q: string; page: number; engine: string; previous: Kind };
+  galleryIndex = 0;
+  touchStart = 0;
+  playing = false;
+  videoError = false;
+  reportUrl = '';
+  category = 'irrelevant';
+  comment = '';
+  sending = signal(false);
+  reportState = signal('');
   readonly status = signal('Checking index…');
   readonly theme = new FormControl('system', { nonNullable: true });
   kind: Kind = 'web';
@@ -86,18 +114,24 @@ class Search {
     try {
       this.safe.setValue(localStorage.getItem('safe') !== 'off');
       this.theme.setValue(localStorage.getItem('theme') || 'system');
-    } catch {}
+    } catch { this.device.unavailable.set(true); }
     this.applyTheme();
     this.theme.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.applyTheme());
     this.safe.valueChanges.pipe(takeUntilDestroyed()).subscribe((safe) => {
       try {
         localStorage.setItem('safe', safe ? 'on' : 'off');
-      } catch {}
+      } catch { this.device.unavailable.set(true); }
       this.dismiss();
-      if (this.term()) this.search(this.term());
+      if (this.term()) {
+        if (this.consent !== this.engine) this.selectMode('local');
+        this.search(this.term());
+      }
     });
     this.http.get<Settings>('/api/settings').subscribe({
-      next: (config) => this.config.set(config),
+      next: (config) => {
+        this.config.set(config);
+        if (!this.term()) this.usePreference();
+      },
       error: () => this.status.set('Service unavailable'),
     });
     this.http.get<{ rebuilding: boolean; pending: number }>('/api/index/status').subscribe({
@@ -130,6 +164,9 @@ class Search {
 
     inject(ActivatedRoute)
       .queryParamMap.pipe(
+        tap(params => this.preferences.set(params.get('view') === 'preferences')),
+        distinctUntilChanged((a, b) => ['q', 'type', 'page', 'mode', 'engine', 'safe', 'domain', 'language', 'from', 'to']
+          .every(key => a.get(key) === b.get(key))),
         switchMap((params) =>
           this.retry.pipe(
             startWith(undefined),
@@ -137,9 +174,11 @@ class Search {
               const q = params.get('q')?.trim() || '';
               this.kind = this.types.find((k) => k === params.get('type')) || 'web';
               this.page = Number(params.get('page')) || 1;
+              this.filters = filtersOf(Object.fromEntries(['domain', 'language', 'from', 'to'].map(k => [k, params.get(k)])));
+              this.message.set('');
               // A shared URL must never grant forwarding consent.
               this.mode =
-                this.mode !== 'local' &&
+                !this.filtered() && this.consent === this.engine && this.mode !== 'local' &&
                 params.get('engine') === this.engine &&
                 this.engine &&
                 this.available().some((e) => e.name === this.engine) &&
@@ -148,12 +187,20 @@ class Search {
                   : 'local';
               this.query.setValue(q, { emitEvent: false });
               this.term.set(q);
+              this.pending = undefined;
+              this.permission()?.nativeElement.close();
+              this.preview = undefined;
+              document.querySelector<HTMLDialogElement>('dialog.gallery[open]')?.close();
               this.results.set(null);
               this.error.set('');
               this.loading.set(!!q);
               this.fallback.set(false);
               this.dismiss();
-              if (!q) return of(null);
+              if (!q) {
+                this.usePreference();
+                return of(null);
+              }
+              if (this.device.history && this.page === 1) this.device.add(this.entry(), 'recent');
               const headers: Record<string, string> = {};
               if (this.mode !== 'local') headers['X-Hearth-Forward'] = this.engine;
               return this.http
@@ -161,6 +208,7 @@ class Search {
                   observe: 'response',
                   headers,
                   params: {
+                    ...this.filters,
                     q,
                     type: this.kind,
                     page: this.page,
@@ -170,6 +218,12 @@ class Search {
                 })
                 .pipe(
                   catchError((err) => {
+                    if (err.status === 403 && this.mode !== 'local') {
+                      this.selectMode('local');
+                      this.consent = '';
+                      this.search(q, this.page);
+                      return of(null);
+                    }
                     this.error.set(
                       err.status === 400
                         ? 'Check your query and page number.'
@@ -190,7 +244,143 @@ class Search {
       });
   }
 
+  setLanguage(value: string) {
+    setLocale(value);
+    try { localStorage.setItem('locale', locale()); }
+    catch { this.device.unavailable.set(true); }
+  }
+
+  providers(kind: Kind) {
+    return this.config()?.engines.filter(e => e[kind]) || [];
+  }
+
+  preferred(kind: Kind) {
+    const pref = this.device.defaults[kind];
+    return pref && this.providers(kind).some(e => e.name === pref.engine) ? pref : undefined;
+  }
+
+  setDefault(kind: Kind, mode: string, engine?: string) {
+    if (mode === 'local') delete this.device.defaults[kind];
+    else this.device.defaults[kind] = { mode, engine: engine || this.providers(kind)[0].name };
+    this.device.write('defaults', this.device.defaults);
+    if (!this.term() && this.kind === kind) this.usePreference();
+  }
+
+  usePreference() {
+    const pref = this.preferred(this.kind);
+    this.mode = this.filtered() ? 'local' : pref?.mode || 'local';
+    this.engine = this.mode === 'local' ? '' : pref!.engine;
+  }
+
+  reset() {
+    this.device.defaults = {};
+    this.device.write('defaults', {});
+    this.device.write('remember', this.device.history = false);
+    this.device.write('keys', this.device.shortcuts = true);
+    this.setLanguage('en-NG');
+    this.selectMode('local');
+    this.consent = '';
+    this.thumbnails = false;
+    this.theme.setValue('system');
+    if (!this.safe.value) this.safe.setValue(true);
+    this.message.set('Preferences reset');
+  }
+
+  filtered() { return Object.keys(this.filters).length > 0; }
+
+  apply(dialog: HTMLDialogElement, draft: Filters) {
+    const f = filtersOf(draft);
+    if ((f.from && f.to && f.from > f.to) ||
+        (f.domain && !/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(f.domain)) ||
+        (f.language && !/^[a-z]{2,8}(-[a-z0-9]{1,8})*$/i.test(f.language))) {
+      this.filterError = 'Check the domain, language and date order.';
+      return;
+    }
+    this.filters = f;
+    this.selectMode('local');
+    dialog.close();
+    const query = this.query.value.trim() || this.term();
+    if (query) this.search(query);
+  }
+
+  entry(hit?: Hit): Entry {
+    return { name: hit ? hit.title || hit.alt || hit.url || hit.src : this.term(),
+      url: hit ? webUrl(hit.url || hit.src)?.href : undefined, query: hit ? undefined : this.term(),
+      filters: this.filters, kind: this.kind, time: Date.now() };
+  }
+
+  save(hit?: Hit) {
+    const item = this.entry(hit);
+    this.message.set(hit && !item.url ? 'Invalid link' : this.device.add(item, 'saved'));
+  }
+
+  rename(item: Entry) {
+    const name = prompt(t('New name'), item.name)?.trim();
+    if (name) {
+      item.name = name.slice(0, 256);
+      this.device.write('saved', this.device.saved);
+    }
+  }
+
+  reopen(item: Entry) {
+    this.preferences.set(false);
+    this.selectMode('local');
+    this.filters = item.filters;
+    this.kind = item.kind;
+    this.search(item.query!);
+  }
+
+  day(value: string) {
+    const ms = Date.parse(value + 'T00:00:00Z');
+    return Number.isFinite(ms) ? new Intl.DateTimeFormat(locale(), { timeZone: 'UTC' }).format(ms) : value;
+  }
+
+  describe(filters: Filters) {
+    return [filters.domain, filters.language, filters.from && t('From') + ' ' + this.day(filters.from),
+      filters.to && t('To') + ' ' + this.day(filters.to)].filter(Boolean).join(' · ');
+  }
+
+  galleryKey(event: Event, direction: number) {
+    if (!(event.target instanceof HTMLVideoElement)) this.gallery(this.galleryIndex + direction);
+  }
+
+  gallery(index: number) {
+    const hits = this.results()!.results;
+    this.galleryIndex = (index + hits.length) % hits.length;
+    this.preview = hits[this.galleryIndex];
+    this.playing = this.videoError = false;
+  }
+
+  swipe(x: number) {
+    if (Math.abs(x - this.touchStart) > 50) this.gallery(this.galleryIndex + (x < this.touchStart ? 1 : -1));
+  }
+
+  playable(item: Hit) {
+    const url = webUrl(item.src);
+    return url?.protocol === 'https:' && /\.(mp4|webm|ogv)$/i.test(url.pathname);
+  }
+
+  report(hit: Hit, dialog: HTMLDialogElement) {
+    const url = webUrl(hit.url || hit.pageUrl);
+    if (!url) return;
+    this.reportUrl = url.origin + url.pathname;
+    this.comment = '';
+    this.category = 'irrelevant';
+    this.reportState.set('');
+    dialog.showModal();
+  }
+
+  submitReport() {
+    this.sending.set(true);
+    this.http.post('/api/reports', { url: this.reportUrl, category: this.category, comment: this.comment.trim() },
+      { credentials: 'omit' }).subscribe({
+      next: () => { this.sending.set(false); this.reportState.set('Report sent'); },
+      error: () => { this.sending.set(false); this.reportState.set('Unable to submit. Try again later.'); },
+    });
+  }
+
   available() {
+    if (this.filtered()) return [];
     return this.config()?.engines.filter((e) => e[this.kind]) || [];
   }
   selectMode(mode: string) {
@@ -204,12 +394,13 @@ class Search {
     else document.documentElement.dataset['theme'] = t;
     try {
       localStorage.setItem('theme', t);
-    } catch {}
+    } catch { this.device.unavailable.set(true); }
   }
   choose(type: Kind) {
+    const previous = this.kind;
     this.kind = type;
-    if (!this.available().some((e) => e.name === this.engine)) this.mode = 'local';
-    if (this.term()) this.search(this.term());
+    this.usePreference();
+    if (this.term()) this.search(this.term(), 1, previous);
   }
   dismiss() {
     this.stopSuggestions.next();
@@ -231,21 +422,49 @@ class Search {
   }
   @HostListener('document:keydown', ['$event'])
   shortcut(event: KeyboardEvent) {
-    if (
-      event.key === '/' &&
-      !(event.target instanceof HTMLInputElement) &&
-      !document.querySelector('dialog[open]')
-    ) {
+    if (!this.device.shortcuts || event.defaultPrevented || event.isComposing || event.ctrlKey ||
+        event.altKey || event.metaKey || event.shiftKey || this.preferences() ||
+        (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+          event.target.closest('input,textarea,select,[role=textbox]'))) || document.querySelector('dialog[open]')) return;
+    if (event.key === '/') {
       event.preventDefault();
       this.input().nativeElement.focus();
+    } else if (event.key === 'j' || event.key === 'k') {
+      const links = Array.from(document.querySelectorAll<HTMLElement>('article .title'));
+      const current = links.findIndex(link => link === document.activeElement);
+      if (!links.length) return;
+      event.preventDefault();
+      links[event.key === 'j' ? Math.min(current + 1, links.length - 1) :
+        current < 0 ? links.length - 1 : Math.max(0, current - 1)].focus();
     }
   }
-  search(q: string, page = 1) {
+  decide(allow: boolean) {
+    const pending = this.pending;
+    this.pending = undefined;
+    this.permission()?.nativeElement.close();
+    if (!pending) return;
+    if (!allow || this.engine !== pending.engine) {
+      this.kind = pending.previous;
+      this.selectMode('local');
+      return;
+    }
+    this.consent = pending.engine;
+    this.search(pending.q, pending.page);
+  }
+
+  search(q: string, page = 1, previous = this.kind) {
     if (!q.trim()) return;
+    if (this.mode !== 'local' && this.engine !== this.consent) {
+      this.pending = { q, page, engine: this.engine, previous };
+      this.permission()?.nativeElement.showModal();
+      return;
+    }
     this.dismiss();
     this.input().nativeElement.blur();
     const target = this.router.createUrlTree(['/'], {
       queryParams: {
+        ...this.filters,
+        view: this.preferences() ? 'preferences' : null,
         q: q.trim(),
         page,
         type: this.kind,

@@ -30,7 +30,7 @@ Serve the fonts locally. The prototype embeds the following unmodified variable 
 
 ## Framework and architecture
 
-Run the [build instructions](../../README.md#development) before starting or publishing the API. The build uses the Angular 22.3.4 ahead-of-time compiler and linker directly with esbuild 0.28.2, TypeScript 6.0.3, RxJS 7.8.2 and Node.js 26.13.0. This avoids installing a full CLI workspace for two routes. Initial JavaScript measured about 156 KiB with gzip. Administration loads on demand. The build extracts and verifies the three fonts from the prototype.
+Run the [build instructions](../../README.md#development) before starting or publishing the API. The build uses the Angular 22.3.4 ahead-of-time compiler and linker directly with esbuild 0.28.2, TypeScript 6.0.3, RxJS 7.8.2 and Node.js 26.13.0. This avoids installing a full CLI workspace for two routes. See the build output for compressed bundle sizes. Administration loads on demand. The build extracts and verifies the three fonts from the prototype.
 
 - Use standalone components, Angular Router and reactive forms where appropriate.
 - Use Signals for local UI state and RxJS for asynchronous request flows, including debounced autocomplete and cancellation of superseded searches.
@@ -42,11 +42,34 @@ Run the [build instructions](../../README.md#development) before starting or pub
 
 CI builds into the API's generated wwwroot. Hash routes keep client navigation separate from API and health endpoints. The footer uses the assembly revision. For releases built outside Git pass the deployed commit as the MSBuild SourceRevisionId property and verify the link. Development builds without revision metadata fall back to master. The runtime image uses ASP.NET Core. Keep provider credentials and administrative authorisation on the server. Use polling for operation progress initially.
 
+## Search preferences and privacy
+
+Open **Preferences** from the homepage or results. The [preferences page](../design/experience/preferences.png) uses `#/?view=preferences` with the current search parameters. Returning keeps the result set. Changing SafeSearch reruns an active search. The quick theme control and preferences share the same settings.
+
+Choose Local, Live or Blended and an available engine separately for Web, Images and Videos. Local is the initial default and the fallback for unavailable providers. A stored preference can select an engine, but the [consent dialog](../design/experience/consent.png) must be accepted before forwarding. It names the engine and gateway and shows the query. Changing engine requires fresh consent. Reloading, leaving the search component or resetting clears consent. Shared URLs, bookmarks of search pages opened in a fresh tab and reopened search records start locally. The [API guide](search-api.md) explains external requests and logging.
+
+Settings use browser local storage. If storage is blocked, the page displays a warning and changes can be lost on reload. **Reset preferences** restores system theme, SafeSearch, Local, English and keyboard shortcuts, stops history recording and hides thumbnails. It preserves items you have kept.
+
+- Select **Filters** to narrow local results by domain, exact language tag and inclusive UTC update dates. The chips show the current filters. Clear them to re-enable external engines. Pagination and browser navigation retain the filters.
+- **Saved and recent** lists up to 100 explicitly bookmarked links and saved searches together. Search records include category and filters. Saving a duplicate keeps its existing name. Only HTTP and HTTPS links without embedded credentials can be reopened.
+- Recording is off by default. Enable **Record recent searches** for the latest 20 distinct first-page searches. This list is independent of autocomplete. Anyone with access to the browser profile can see these records. Turn recording off to stop collection. Use **Remove** or the separate clear buttons to erase either list. Browser history and server logs have separate lifetimes.
+- Use **Shortcuts** for help. J and K focus the next and previous results. Slash returns to the query field. These shortcuts ignore editing controls, modified keys and open dialogs. Disable them in Preferences when using conflicting assistive technology.
+- In the [gallery](../design/experience/gallery.png), use the arrows, buttons or a horizontal swipe to move through the current results. Loading external thumbnails shares your network address with their hosts. Video playback needs a separate action and a direct HTTPS MP4, WebM or Ogg video link. Unsupported formats and failed previews offer links to the original and its source page. SafeSearch still applies to the search request.
+- Select **Report** to preview the page address, category and optional comment. Avoid personal details, including in URL paths. Operators use **Administration → Review reports** to resolve or delete submissions. See [report limits and retention](search-api.md#result-reports).
+
+## Contributing translations
+
+The interface language is independent of the result language. English (Nigeria) is the fallback. French uses the [French catalogue](../../web/fr.ts). The right-to-left pseudo-locale expands strings to expose clipping. The browser formats dates and numbers with the chosen locale. Provider names, result text, technical API output and user content remain unchanged.
+
+To add a language, copy the English keys in the catalogue and translate their values. Register the locale tag, direction and fallback in [locale.ts](../../web/locale.ts) and add an option to [search.html](../../web/search.html). Route new user-facing text, errors and accessible names through `t()`. Check long labels in both themes and add a browser assertion for the new language.
+
 ## Design and verification
 
 Chromium screenshots of the published application show the [desktop homepage](../design/search-home.png), [settings dialog](../design/search-settings.png), [web results](../design/web-results.png) and [mobile image results in dark mode](../design/mobile-images.png). The result pages use a local test site. External thumbnails remain off until requested.
 
 ### Automated browser tests
+
+The [search experience tests](../../web/tests/experience.test.mjs) start the real API with temporary storage and use deterministic result and provider fixtures. Set `HEARTH_SCREENSHOTS` to an output directory to capture screens. Tests cover keyboard navigation, touch, narrow dark and desktop light layouts, local storage failures, shared links, consent, filtering and report moderation. Verify actual providers in the target environment.
 
 [The browser suite](../../web/tests/browser.test.mjs) starts the built API with a temporary database, crawls a local test site through the administration page and then uses the interface in an installed browser. It covers search types, operators, pagination, suggestions, keyboard use, dialogs, errors, index status, consent for external engines, saved preferences and rejected admin tokens. It also checks text contrast against WCAG AA, accessible names and sideways scrolling for each view in both themes at 1280 and 360 pixels.
 

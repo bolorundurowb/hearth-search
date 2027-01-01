@@ -23,11 +23,11 @@ public sealed class DatabaseSchemaTests : IDisposable
             names.Add(reader.GetString(0));
 
         foreach (string table in new[] { "documents", "crawl_frontier", "crawl_jobs", "links",
-            "media", "index_changes", "search_authority", "query_events", "schema_migrations" })
+            "media", "index_changes", "search_authority", "result_reports", "query_events", "schema_migrations" })
             Assert.Contains(table, names);
         reader.Close();
         command.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(3L, Convert.ToInt64(command.ExecuteScalar()));
+        Assert.Equal(4L, Convert.ToInt64(command.ExecuteScalar()));
     }
 
     [Fact]
@@ -39,6 +39,7 @@ public sealed class DatabaseSchemaTests : IDisposable
         {
             foreach (string statement in new[]
             {
+                "DROP TABLE result_reports",
                 "DELETE FROM schema_migrations WHERE id >= 2",
                 "DROP INDEX frontier_host",
                 "ALTER TABLE crawl_jobs DROP COLUMN accepted_urls",
@@ -65,7 +66,33 @@ public sealed class DatabaseSchemaTests : IDisposable
         query.CommandText = "SELECT group_concat(id || document_id || document_version || operation || COALESCE(processed_at, '-'), ' ') FROM index_changes";
         Assert.Equal("3a1upsert100 7b2delete- 8c1upsert-", query.ExecuteScalar());
         query.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(3L, Convert.ToInt64(query.ExecuteScalar()));
+        Assert.Equal(4L, Convert.ToInt64(query.ExecuteScalar()));
+    }
+
+    [Fact]
+    public async Task ReportsSurviveRestartAndSupportResolutionDeletionAndExpiry()
+    {
+        var token = TestContext.Current.CancellationToken;
+        SchemaMigrator.Migrate(DatabasePath, token);
+        var options = new HearthSearch.Core.Configuration.DatabaseOptions { Path = DatabasePath };
+        await using (var first = new ReportStore(options, TimeProvider.System))
+            Assert.True(await first.SubmitAsync("https://example.org/", "broken", "Can't load", token));
+
+        await using var store = new ReportStore(options, TimeProvider.System);
+        var report = Assert.Single(await store.ListAsync(token));
+        Assert.Equal("Can't load", report.Comment);
+        await store.ModerateAsync(report.Id, false, token);
+        Assert.True(Assert.Single(await store.ListAsync(token)).Resolved);
+        await store.ModerateAsync(report.Id, true, token);
+        Assert.Empty(await store.ListAsync(token));
+        await store.SubmitAsync("https://example.org/", "unsafe", "", token);
+        await using var future = new ReportStore(options, new FutureClock());
+        Assert.Empty(await future.ListAsync(token));
+    }
+
+    private sealed class FutureClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddDays(31);
     }
 
     [Fact]

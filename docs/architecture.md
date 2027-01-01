@@ -2,6 +2,10 @@
 
 Hearth Search is a self-hosted web search and discovery engine. The [technical implementation plan](technical-plan.md) defines the complete target design and delivery phases. This document describes the module boundaries and enduring architectural decisions, and records implementation status.
 
+## Search preferences and reports
+
+The [browser](features/web-frontend.md#search-preferences-and-privacy) stores preferences, saved items and optional history on the device. Forwarding consent lives only in the current search component. The [reports API](features/search-api.md#result-reports) uses a dedicated bounded Turso worker and the existing administrator authentication filter for moderation. Reports have no effect on ranking or indexing.
+
 ## Current implementation
 
 ASP.NET Core hosts the six .NET 10 modules in one process. At start-up, the API applies the Turso migrations and starts the [crawler](features/crawling-frontier-fetching-extraction.md) and [index worker](features/lucene-index-schema.md). It exposes health, readiness and index status endpoints.

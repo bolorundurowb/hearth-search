@@ -24,6 +24,25 @@ public sealed class SearchServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task FiltersBeforeRankingAndSeparatesCachedDateRanges()
+    {
+        var day = new DateOnly(2026, 1, 2);
+        long start = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        Add(Page("a", "Stove", "") with { UpdatedAt = start },
+            Page("b", "Stove", "", "https://docs.example.org/b") with { UpdatedAt = start + 86399999 },
+            Page("c", "Stove", "") with { UpdatedAt = start + 86400000 },
+            Page("d", "Stove", "") with { UpdatedAt = 0 },
+            Page("e", "Stove", "") with { UpdatedAt = start, Language = "fr" },
+            Page("f", "Stove", "", "https://other.org/f") with { UpdatedAt = start });
+        var service = Service();
+        var request = new SearchRequest("stove", Language: "en", Filters: new("example.org", day, day));
+        Assert.Equal(["a", "b"], Ids(await service.SearchAsync(request, Token)).Order());
+        Assert.True((await service.SearchAsync(request, Token)).Cached);
+        Assert.Equal(["c"], Ids(await service.SearchAsync(request with { Filters = new(null, day.AddDays(1), null) }, Token)));
+        Assert.DoesNotContain("d", Ids(await service.SearchAsync(request with { Filters = new(null, null, day) }, Token)));
+    }
+
     [Theory]
     [InlineData("site:example.org stove", "a,b")]
     [InlineData("site:docs.example.org stove", "b")]

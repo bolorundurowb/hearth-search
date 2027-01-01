@@ -68,7 +68,7 @@ public sealed class SearchService : ISearchService
         var query = ParsedQuery.Parse(request.Query);
         int page = request.Type == SearchType.Web ? request.Page : 1;
         var key = new QueryCacheKey(query.ToString(), request.Type, page, request.SafeSearch,
-            request.Language?.Trim().ToLowerInvariant(), request.PrivacyScope, LocalSource);
+            request.Language?.Trim().ToLowerInvariant(), request.PrivacyScope, LocalSource, request.Filters);
 
         var response = await RunAsync(() => source.Search((searcher, generation) =>
         {
@@ -121,7 +121,7 @@ public sealed class SearchService : ISearchService
         };
 
         string? didYouMean = spelling.Suggest(searcher.IndexReader, parsed, request.SafeSearch, cancellationToken);
-        var query = queryBuilder.Build(parsed, mediaKind, request.SafeSearch, request.Language);
+        var query = queryBuilder.Build(parsed, mediaKind, request.SafeSearch, request.Language, request.Filters);
         if (query is null)
             return Response([], 0, false);
 
