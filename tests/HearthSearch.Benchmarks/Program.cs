@@ -10,6 +10,12 @@ if (args.SequenceEqual(new[] { "--index" }))
     return;
 }
 
+if (args is ["--search"])
+{
+    await SearchBenchmark.RunAsync();
+    return;
+}
+
 const int batchCount = 160;
 const int batchSize = 100;
 const int writers = 4;

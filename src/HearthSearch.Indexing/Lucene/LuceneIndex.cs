@@ -19,7 +19,10 @@ public sealed class LuceneIndex : IDisposable
     private readonly IndexWriter writer;
     private readonly SearcherManager searchers;
     private readonly ReaderWriterLockSlim lifetime = new();
+    private static long lastGeneration;
     private bool disposed;
+
+    public Analyzer Analyzer => analyzer;
 
     public LuceneIndex(IndexingOptions options)
     {
@@ -101,7 +104,12 @@ public sealed class LuceneIndex : IDisposable
             searchers.MaybeRefreshBlocking();
         });
 
-    public TResult Search<TResult>(Func<IndexSearcher, TResult> query, CancellationToken cancellationToken = default)
+    public TResult Search<TResult>(Func<IndexSearcher, TResult> query, CancellationToken cancellationToken = default) =>
+        Search((searcher, _) => query(searcher), cancellationToken);
+
+    // The generation identifies the reader snapshot. It increases whenever a refresh publishes changes
+    // and is unique across index instances in this process, but it is not stable across restarts.
+    public TResult Search<TResult>(Func<IndexSearcher, long, TResult> query, CancellationToken cancellationToken = default)
     {
         lifetime.EnterReadLock();
         try
@@ -111,7 +119,7 @@ public sealed class LuceneIndex : IDisposable
             var searcher = searchers.Acquire();
             try
             {
-                return query(searcher);
+                return query(searcher, ((SnapshotSearcher)searcher).Generation);
             }
             finally
             {
@@ -184,6 +192,11 @@ public sealed class LuceneIndex : IDisposable
     private sealed class Bm25SearcherFactory : SearcherFactory
     {
         public override IndexSearcher NewSearcher(IndexReader reader) =>
-            new(reader) { Similarity = new BM25Similarity() };
+            new SnapshotSearcher(reader) { Similarity = new BM25Similarity() };
+    }
+
+    private sealed class SnapshotSearcher(IndexReader reader) : IndexSearcher(reader)
+    {
+        public long Generation { get; } = Interlocked.Increment(ref lastGeneration);
     }
 }

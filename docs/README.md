@@ -26,3 +26,4 @@ Distinguish implemented behavior from proposed work. Link related documents and 
 - [Database schema and migrations](features/database-schema.md)
 - [Transactional persistence and fixture import](features/transactional-persistence.md)
 - [Lucene.NET index schema and compatibility](features/lucene-index-schema.md)
+- [Local search](features/local-search.md)

@@ -4,7 +4,7 @@ Hearth Search is a self-hosted web search and discovery engine. The [technical i
 
 ## Current implementation
 
-The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The initial Turso schema, checksum-verified migration and parameterized document storage primitives are implemented. Dedicated bounded read and write workers provide asynchronous document storage, conflict retries and transactional fixture imports. A persistent Lucene index schema and shared BM25 searcher lifecycle are implemented. The crawl, durable outbox indexing and query pipelines described below are planned. The embedded database feasibility study is complete on Windows x64.
+The .NET 10 solution contains six application projects. The API composition root hosts ASP.NET Core and exposes `GET /health/live`. Unit tests check project-reference boundaries and integration tests exercise liveness over HTTP. The initial Turso schema, checksum-verified migration and parameterized document storage primitives are implemented. Dedicated bounded read and write workers provide asynchronous document storage, conflict retries and transactional fixture imports. A persistent Lucene index schema and shared BM25 searcher lifecycle are implemented. The [local query pipeline](features/local-search.md) provides web, image and video search, snippets, spelling, autocomplete, SafeSearch and caching as an internal service. The crawl and durable outbox indexing pipelines and the search endpoints described below are planned. The embedded database feasibility study is complete on Windows x64.
 
 ## Module boundaries
 
@@ -17,7 +17,7 @@ The .NET 10 solution contains six application projects. The API composition root
 | HearthSearch.Search | Query parsing, retrieval, ranking, snippets and autocomplete |
 | HearthSearch.Api | HTTP endpoints, web assets, dependency injection and background worker hosting |
 
-Core has no infrastructure dependencies. Infrastructure, Crawling, Indexing and Search depend on Core contracts. API assembles all five modules. Maintain these project-reference boundaries as capabilities are implemented.
+Core has no infrastructure dependencies. Infrastructure, Crawling, Indexing and Search depend on Core contracts. API assembles all five modules. Search reads Lucene through its own ISearcherSource interface, which API connects to the index owned by Indexing. Core holds the shared field names. Maintain these project-reference boundaries as capabilities are implemented.
 
 ## Target data flow
 

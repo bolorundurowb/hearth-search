@@ -13,26 +13,22 @@ public static class IndexSchema
 {
     public const string Version = "1";
     public const string AnalyzerVersion = "1";
-    public const string Id = "id";
-    public const string DocumentVersion = "version";
-    public const string Url = "url";
-    public const string Host = "host";
-    public const string FileExtension = "filetype";
-    public const string Title = "title";
-    public const string Headings = "headings";
-    public const string Body = "body";
-    public const string Language = "language";
-    public const string MediaKind = "media_kind";
-    public const string MediaUrl = "media_url";
-    public const string MediaText = "media_text";
-    public const string MediaMetadata = "media_metadata";
-    public const string Authority = "authority";
-    public const string UpdatedAt = "updated_at";
-
-    // Query-time weights for subsequent BM25 retrieval.
-    public const float TitleBoost = 3f;
-    public const float HeadingsBoost = 2f;
-    public const float BodyBoost = 1f;
+    public const string Id = IndexFields.Id;
+    public const string DocumentVersion = IndexFields.DocumentVersion;
+    public const string Url = IndexFields.Url;
+    public const string Host = IndexFields.Host;
+    public const string FileExtension = IndexFields.FileExtension;
+    public const string Title = IndexFields.Title;
+    public const string Headings = IndexFields.Headings;
+    public const string Body = IndexFields.Body;
+    public const string Language = IndexFields.Language;
+    public const string MediaKind = IndexFields.MediaKind;
+    public const string MediaUrl = IndexFields.MediaUrl;
+    public const string MediaText = IndexFields.MediaText;
+    public const string MediaMetadata = IndexFields.MediaMetadata;
+    public const string Authority = IndexFields.Authority;
+    public const string UpdatedAt = IndexFields.UpdatedAt;
+    public const string Favicon = IndexFields.Favicon;
 
     public static Analyzer CreateAnalyzer() => new FieldAnalyzer();
 
@@ -67,6 +63,9 @@ public static class IndexSchema
             new NumericDocValuesField(UpdatedAt, source.UpdatedAt)
         };
 
+        if (source.FaviconUrl is not null)
+            document.Add(new StoredField(Favicon, source.FaviconUrl));
+
         foreach (string heading in source.Headings)
             document.Add(new TextField(Headings, heading, Field.Store.YES));
 
@@ -91,7 +90,8 @@ public static class IndexSchema
         document.Get(Language),
         document.GetField(UpdatedAt).GetInt64Value()!.Value,
         document.GetField(Authority).GetDoubleValue()!.Value,
-        document.GetValues(MediaMetadata).Select(value => JsonSerializer.Deserialize<IndexedMedia>(value)!).ToArray());
+        document.GetValues(MediaMetadata).Select(value => JsonSerializer.Deserialize<IndexedMedia>(value)!).ToArray(),
+        document.Get(Favicon));
 
     private sealed class FieldAnalyzer() : AnalyzerWrapper(PER_FIELD_REUSE_STRATEGY)
     {

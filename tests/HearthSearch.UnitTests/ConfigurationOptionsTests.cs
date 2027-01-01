@@ -100,6 +100,23 @@ public sealed class ConfigurationOptionsTests
         Assert.Contains("Search:CandidateCount must be at least Search:PageSize.", options.Validate());
     }
 
+    [Fact]
+    public void SearchOptionsRejectInvalidLimitsAndHosts()
+    {
+        var options = new SearchOptions
+        {
+            MediaResultLimit = 0,
+            MaximumQueryLength = 0,
+            MaximumConcurrentQueries = 0,
+            CacheCapacity = -1,
+            CacheDuration = TimeSpan.Zero,
+            AdditionalSafeSearchTerms = new string[501],
+            SafeSearchBlockedHosts = ["https://example.org/"],
+        };
+
+        Assert.Equal(7, options.Validate().Count());
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("localhost:4317")]

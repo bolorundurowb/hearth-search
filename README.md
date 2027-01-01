@@ -8,7 +8,7 @@ A self-hosted web search and discovery engine designed for fast, continuous craw
 
 ## Project status
 
-Hearth Search is in early development. The architecture and visual identity are drafted, and the .NET 10 modular solution is scaffolded. The database schema, transactional document storage, fixture import and Lucene.NET index foundation are implemented. Crawling, continuous indexing, search and release images are forthcoming.
+Hearth Search is in early development. The architecture and visual identity are drafted, and the .NET 10 modular solution is scaffolded. The database schema, transactional document storage, fixture import, Lucene.NET index foundation and [local query pipeline](docs/features/local-search.md) are implemented. Crawling, continuous indexing, search endpoints and release images are forthcoming.
 
 ## Planned capabilities
 
@@ -69,6 +69,13 @@ Settings are bound to typed options in `HearthSearch.Core.Configuration` and val
 | | `RefreshInterval` | 30 days |
 | `Search` | `CandidateCount` | 200 |
 | | `PageSize` | 10 |
+| | `MediaResultLimit` | 60 |
+| | `MaximumQueryLength` | 256 |
+| | `MaximumConcurrentQueries` | logical CPU count |
+| | `CacheCapacity` | 1000 |
+| | `CacheDuration` | 5 minutes |
+| | `AdditionalSafeSearchTerms` | empty |
+| | `SafeSearchBlockedHosts` | empty |
 | `Telemetry` | `ServiceName` | `hearth-search` |
 | | `OtlpEndpoint` | unset (recorded but not exported) |
 | | `SampleRatio` | 1.0 |
