@@ -12,7 +12,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
 {
     private readonly DatabaseWorkerQueue queue = new(1, options.QueueCapacity);
 
-    public Task<IndexBatch> ReadAsync(CancellationToken token) =>
+    public Task<IndexBatch> ReadAsync(CancellationToken token, long after = 0, long through = long.MaxValue) =>
         queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
         {
             long pending = Scalar(connection, "SELECT COUNT(*) FROM index_changes WHERE processed_at IS NULL");
@@ -26,8 +26,8 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
                     (SELECT MAX(document_version) FROM index_changes WHERE document_id = c.document_id),
                     d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at
                 FROM index_changes c LEFT JOIN documents d ON d.id = c.document_id
-                WHERE c.processed_at IS NULL ORDER BY c.id LIMIT $limit
-                """, ("$limit", options.BatchSize));
+                WHERE c.processed_at IS NULL AND c.id > $after AND c.id <= $through ORDER BY c.id LIMIT $limit
+                """, ("$limit", options.BatchSize), ("$after", after), ("$through", through));
             using var row = command.ExecuteReader();
             long bytes = 0;
             while (row.Read())
@@ -43,9 +43,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
                 {
                     if (row.IsDBNull(5) || row.GetInt64(5) != version)
                         throw new InvalidDataException("Outbox version has no matching document.");
-                    var metadata = row.IsDBNull(9) ? null : JsonSerializer.Deserialize<PageMetadata>(row.GetString(9));
-                    document = new(id, version, row.GetString(6), row.GetString(7), row.GetString(8),
-                        metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(10), 0, []);
+                    document = ReadDocument(row, id, version, 6);
                     bytes += 2L * (document.Body.Length + document.Title.Length);
                     if (bytes > options.MaximumBatchBytes && changes.Count > 0)
                         break;
@@ -60,6 +58,52 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
             }
             return new IndexBatch(pending, checkpoint, changes);
         }, token), token);
+
+    public Task<long> WatermarkAsync(CancellationToken token) =>
+        queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
+            Scalar(connection, "SELECT COALESCE(MAX(id),0) FROM index_changes"), token), token);
+
+    public Task<List<IndexedDocument>> ScanAsync(string after, string through, CancellationToken token) =>
+        queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
+        {
+            using var command = DatabaseConnection.Command(connection, """
+                SELECT d.id, d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at
+                FROM documents d WHERE d.id > $after AND d.id <= $through AND NOT EXISTS (
+                    SELECT 1 FROM index_changes c WHERE c.document_id = d.id
+                    AND c.operation = 'delete' AND c.document_version >= d.version)
+                ORDER BY d.id LIMIT $limit
+                """, ("$after", after), ("$through", through), ("$limit", options.BatchSize));
+            using var row = command.ExecuteReader();
+            var documents = new List<IndexedDocument>();
+            long bytes = 0;
+            while (row.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                var document = ReadDocument(row, row.GetString(0), row.GetInt64(1), 2);
+                bytes += 2L * (document.Body.Length + document.Title.Length);
+                if (bytes > options.MaximumBatchBytes && documents.Count > 0)
+                    break;
+                documents.Add(document);
+            }
+            row.Close();
+            for (int i = 0; i < documents.Count; i++)
+                documents[i] = documents[i] with { Media = Media(connection, documents[i].Id, token) };
+            return documents;
+        }, token), token);
+
+    public Task<string> LastIdAsync(CancellationToken token) =>
+        queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
+        {
+            using var command = DatabaseConnection.Command(connection, "SELECT COALESCE(MAX(id),'') FROM documents");
+            return (string)command.ExecuteScalar()!;
+        }, token), token);
+
+    private static IndexedDocument ReadDocument(DbDataReader row, string id, long version, int offset)
+    {
+        var metadata = row.IsDBNull(offset + 3) ? null : JsonSerializer.Deserialize<PageMetadata>(row.GetString(offset + 3));
+        return new(id, version, row.GetString(offset), row.GetString(offset + 1), row.GetString(offset + 2),
+            metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(offset + 4), 0, []);
+    }
 
     private static long Scalar(DbConnection connection, string sql)
     {
