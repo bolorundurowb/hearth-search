@@ -46,3 +46,25 @@ On Windows x64 with 100,000 documents, 20 searches per second and 16 hosts, the 
 | Working set | 544 MiB | 247 MiB |
 
 Before the snapshot reads, the crawl fell from about 30 to between 13 and 19 pages per second. Afterwards it stayed at 30.5, close to the limit of 32 that the 16 hosts allow. [Transactional persistence](transactional-persistence.md#verification) lists the write throughput.
+
+## One-hour run
+
+A one-hour run used 100,000 documents, 20 searches per second, 16 crawl hosts and a PageRank calculation every 15 minutes. It ran in a Linux container limited to 4 CPUs and 8 GB of memory. The host machine was also running builds and tests during part of the run, although the container could use only 4 of its 20 processors.
+
+| Measurement | Result |
+| --- | ---: |
+| Import | 6,589 documents/s |
+| First index | 40.5 s |
+| Relevance, NDCG@10 and recall@10 | 1.000 and 1.000 |
+| Searches | 72,002, with 0 failed |
+| Search p50 / p95 / p99 | 10.0 / 17.5 / 24.7 ms |
+| Crawl-to-search lag p50 / p95 / p99 | 1,055 / 1,279 / 1,466 ms |
+| Crawl rate | 31.2 pages/s over 112,454 pages |
+| Graceful shutdown | 0.3 s |
+| Largest number of waiting database operations | 15 |
+| Working set | About 2.3 GiB after the first PageRank calculation; mean 2,290 MiB in the second quarter and 2,322 MiB in the last quarter; maximum 3,404 MiB |
+| Database and index size at the end | 1,037 MiB and 691 MiB |
+
+The speed targets were met. Search p95 stayed far below 100 ms, and lag p95 stayed below 5 seconds.
+
+One index read failed at about 16 minutes, near the first PageRank calculation. Turso reported that the database was locked. The index worker counted one failure, waited, and recovered; pending changes returned to near zero within two minutes. Because the benchmark treats any index failure as a failed run, it stopped with an error after printing these numbers and before its final database and restart checks. So this run shows the sustained speed and recovery of the worker, but it does not prove the one-hour database and restart checks. Those checks are covered by the shorter run above and by the recovery tests, and the locked read still needs to be investigated.
