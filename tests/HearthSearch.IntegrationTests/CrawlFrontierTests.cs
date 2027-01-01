@@ -1,3 +1,7 @@
+using HearthSearch.Api;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using HearthSearch.Crawling;
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Crawling;
 using HearthSearch.Infrastructure.Persistence;
@@ -243,6 +247,74 @@ public sealed class CrawlFrontierTests : IDisposable
     {
         await using var frontier = OpenFrontier();
         await Assert.ThrowsAsync<ArgumentException>(() => frontier.CreateJobAsync("job", Job(seed), Token));
+    }
+
+    [Fact]
+    public async Task MalformedPageAndConditionalRefreshSurviveRestart()
+    {
+        var options = new DatabaseOptions { Path = DatabasePath };
+        await using var outbox = new IndexOutbox(options);
+        await using (var frontier = OpenFrontier())
+        {
+            await frontier.CreateJobAsync("job", Job("https://a.test/"), Token);
+            var lease = Assert.Single(await frontier.LeaseAsync(1, Token));
+            var extractor = new AngleSharpPageExtractor(new UrlNormalizer());
+            var page = await extractor.ExtractAsync(lease.Url,
+                "<p>hello<img src='/image.png'><a href='/next'>next<a href='https://b.test/'>away", Token);
+            var result = new FetchResult(FetchOutcome.Ok, lease.Url, ETag: "tag");
+            Assert.True(await frontier.SaveAsync(lease, result, page, Token));
+            Assert.False(await frontier.SaveAsync(lease, result, page, Token));
+            var next = Assert.Single(await frontier.LeaseAsync(5, Token));
+            Assert.Equal("/next", next.Url.AbsolutePath);
+            await frontier.CompleteAsync(next, Token);
+        }
+
+        await using var restarted = OpenFrontier();
+        Assert.Empty(await restarted.LeaseAsync(1, Token));
+        time.Advance(crawling.RefreshInterval);
+        var refresh = Assert.Single(await restarted.LeaseAsync(1, Token));
+        Assert.Equal("tag", (await restarted.PrepareAsync(refresh, Token)).ETag);
+        Assert.True(await restarted.SaveAsync(refresh, new(FetchOutcome.NotModified, refresh.Url), null, Token));
+        var document = Assert.Single((await outbox.ReadAsync(Token)).Changes).Document!;
+        Assert.Single(document.Media);
+        Assert.Contains("hello", document.Body);
+        Assert.Equal(time.GetUtcNow().ToUnixTimeMilliseconds(),
+            new DocumentStorage(DatabasePath).FindByUrl(refresh.Url.AbsoluteUri, Token)!.FetchedAt);
+    }
+
+    [Fact]
+    public async Task HostedCrawlerHonoursRetryAfterBeforePersisting()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        await using var frontier = OpenFrontier();
+        await frontier.CreateJobAsync("job", Job("https://a.test/"), token);
+        var fetcher = new LimitedFetcher();
+        using var worker = new CrawlWorker(frontier, fetcher, new AngleSharpPageExtractor(new UrlNormalizer()),
+            Options.Create(crawling), NullLogger<CrawlWorker>.Instance);
+        await worker.StartAsync(token);
+        await fetcher.FirstAttempt.Task.WaitAsync(token);
+        while ((await frontier.GetJobAsync("job", token))!.Statistics.Leased != 0)
+            await Task.Delay(10, token);
+        time.Advance(TimeSpan.FromMinutes(9));
+        Assert.Empty(await frontier.LeaseAsync(1, token));
+        time.Advance(TimeSpan.FromMinutes(1));
+        await using var outbox = new IndexOutbox(new DatabaseOptions { Path = DatabasePath });
+        while ((await outbox.ReadAsync(token)).Pending == 0)
+            await Task.Delay(25, token);
+        await worker.StopAsync(token);
+        Assert.Equal("success", Assert.Single((await outbox.ReadAsync(token)).Changes).Document!.Body);
+    }
+
+    private sealed class LimitedFetcher : ICrawlFetcher
+    {
+        public TaskCompletionSource FirstAttempt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<FetchResult> FetchAsync(FetchRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(FirstAttempt.TrySetResult()
+                ? new FetchResult(FetchOutcome.RateLimited, request.Url, RetryAfter: TimeSpan.FromMinutes(10))
+                : new FetchResult(FetchOutcome.Ok, request.Url, Content: "<p>success"u8.ToArray()));
     }
 
     private AsyncCrawlFrontier OpenFrontier() => new(new DatabaseOptions { Path = DatabasePath }, crawling, time);

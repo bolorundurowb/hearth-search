@@ -46,7 +46,7 @@ public sealed class DocumentStorage(string path) : IDocumentStorage
         return changed;
     }
 
-    private static bool WriteDocument(DbConnection connection, StoredDocument document, CancellationToken cancellationToken)
+    internal static bool WriteDocument(DbConnection connection, StoredDocument document, CancellationToken cancellationToken)
     {
         using var command = DatabaseConnection.Command(connection, """
             INSERT INTO documents (id, canonical_url, host, title, body, content_hash, version, fetched_at, updated_at)

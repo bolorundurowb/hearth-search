@@ -44,10 +44,16 @@ public static class Program
             services.GetRequiredService<ISearcherSource>(),
             services.GetRequiredService<IOptions<SearchOptions>>().Value,
             services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton<ICrawlFrontier>(services => new AsyncCrawlFrontier(
+        builder.Services.AddSingleton<AsyncCrawlFrontier>(services => new AsyncCrawlFrontier(
             services.GetRequiredService<IOptions<DatabaseOptions>>().Value,
             services.GetRequiredService<IOptions<CrawlingOptions>>().Value,
             services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ICrawlFrontier>(services => services.GetRequiredService<AsyncCrawlFrontier>());
+        builder.Services.AddHostedService<CrawlWorker>();
+        builder.Services.AddSingleton<IndexOutbox>(services =>
+            new IndexOutbox(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
+        builder.Services.AddSingleton<IndexWorker>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<IndexWorker>());
         builder.Services.AddSingleton<IUrlNormalizer, UrlNormalizer>();
         builder.Services.AddSingleton<IPageExtractor, AngleSharpPageExtractor>();
         builder.Services.AddSingleton<DestinationValidator>(services =>
@@ -85,6 +91,7 @@ public static class Program
         // not cause the process to be restarted.
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
         app.MapHealthChecks("/health/ready");
+        app.MapGet("/api/index/status", (IndexWorker worker) => worker.Status);
 
         app.Logger.LogInformation(
             "Hearth Search is starting in the {Environment} environment.",

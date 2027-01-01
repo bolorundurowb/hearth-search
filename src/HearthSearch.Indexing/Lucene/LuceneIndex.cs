@@ -88,6 +88,8 @@ public sealed class LuceneIndex : IDisposable
             writer.DeleteDocuments(new Term(IndexSchema.Id, id));
         });
 
+    public long Generation => SegmentInfos.GetLastCommitGeneration(directory);
+
     public void Commit(CancellationToken cancellationToken = default) =>
         WithLifetime(() =>
         {
