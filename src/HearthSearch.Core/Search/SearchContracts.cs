@@ -23,8 +23,8 @@ public sealed record SearchRequest(
 
 public sealed record SuggestionRequest(string Query, bool SafeSearch = true, string? PrivacyScope = null);
 
-/// <param name="Total">Number of results that can be reached through pagination.</param>
-/// <param name="TotalIsCapped">Whether more documents matched than the candidate limit allows.</param>
+/// <param name="Total">Reachable local matches or the current page count when upstream totals are unknown.</param>
+/// <param name="TotalIsCapped">Whether the count is limited or covers only the current page.</param>
 /// <param name="Generation">Index snapshot that produced the results.</param>
 public sealed record SearchResponse(
     string Query,
@@ -37,7 +37,10 @@ public sealed record SearchResponse(
     string? DidYouMean,
     long Generation,
     bool Cached,
-    double TookMs);
+    double TookMs)
+{
+    public bool HasMore { get; init; } = Type == SearchType.Web && (long)Page * PerPage < Total && Page < 100;
+}
 
 [JsonDerivedType(typeof(WebHit))]
 [JsonDerivedType(typeof(ImageHit))]

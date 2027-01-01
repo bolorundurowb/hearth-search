@@ -1,0 +1,113 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using HearthSearch.Core.Configuration;
+using HearthSearch.Core.Crawling;
+using HearthSearch.Core.Diagnostics;
+using HearthSearch.Core.Search;
+using HearthSearch.Crawling;
+using HearthSearch.Search;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
+
+namespace HearthSearch.Api;
+
+public static class BrowserEndpoints
+{
+    public sealed record CrawlInput(string Seed, int MaximumPages = 100, int MaximumDepth = 3);
+    public sealed record IndexInput(string Action);
+    public sealed record ClickInput(int Rank);
+
+    public static void MapBrowser(this WebApplication app)
+    {
+        var options = app.Services.GetRequiredService<IOptions<BrowserOptions>>().Value;
+        var search = app.Services.GetRequiredService<IOptions<SearchOptions>>().Value;
+        var clicks = HearthSearchTelemetry.Meter.CreateCounter<long>("search.clicks");
+        string version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        var revision = version.Split('+').Last();
+        var source = "https://github.com/bolorundurowb/hearth-search/tree/" +
+            (revision.Length is 40 or 64 && revision.All(Uri.IsHexDigit) ? revision : "master");
+
+        app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api"),
+            branch => branch.UseResponseCompression());
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
+        var api = app.MapGroup("/api");
+        api.MapGet("/settings", () => new
+        {
+            engines = options.AllowForwarding ? options.Engines : [],
+            gateway = options.AllowForwarding ? options.Gateway!.Authority : null,
+            source, options.ClickMetrics, search.MaximumQueryLength,
+            administration = options.AdminToken != null
+        });
+        api.MapGet("/search", async Task<IResult> (string q, SearchRouter router, HttpContext context,
+            CancellationToken token, string type = "web", string mode = "local",
+            int page = 1, bool safeSearch = true, string? language = null) =>
+        {
+            if (string.IsNullOrWhiteSpace(q) || q.Length > search.MaximumQueryLength || language?.Length > 32 ||
+                !TryName<SearchType>(type, out var kind) || !TryName<SearchMode>(mode, out var origin) ||
+                page is < 1 or > 100 || (kind != SearchType.Web && page != 1))
+                return Results.BadRequest();
+
+            string engine = context.Request.Headers["X-Hearth-Forward"].ToString();
+            if (origin != SearchMode.Local && (!options.AllowForwarding ||
+                !options.Engines.Any(e => e.Name == engine && e.For(kind) != null)))
+                return Results.StatusCode(403);
+
+            var (response, fallback) = await router.RouteAsync(new(q, kind, page, safeSearch, language), origin, engine, token);
+            context.Response.Headers.CacheControl = "no-store";
+            if (fallback) context.Response.Headers["X-Hearth-Fallback"] = "local";
+            return Results.Ok(response);
+        });
+        api.MapGet("/autocomplete", async Task<IResult> (string q, ISearchService service, CancellationToken token,
+            bool safeSearch = true) => q.Length > search.MaximumQueryLength ? Results.BadRequest() :
+            Results.Ok(await service.SuggestAsync(new(q, safeSearch), token)));
+
+        api.MapPost("/click", IResult (ClickInput input) =>
+        {
+            if (!options.ClickMetrics) return Results.NotFound();
+            if (input.Rank is < 1 or > 1000) return Results.BadRequest();
+            clicks.Add(1, new KeyValuePair<string, object?>("position", input.Rank <= 3 ? "top3" : "other"));
+            return Results.NoContent();
+        });
+
+        api.MapGet("/index/status", (IndexWorker worker) => worker.Status);
+        var admin = api.MapGroup("").AddEndpointFilter((context, next) =>
+        {
+            var auth = context.HttpContext.Request.Headers.Authorization.ToString();
+            return options.AdminToken != null && CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + options.AdminToken))
+                ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
+        });
+        admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, ICrawlFrontier frontier,
+            IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
+        {
+            if (string.IsNullOrWhiteSpace(input.Seed) || input.Seed.Length > 2048 ||
+                input.MaximumPages is < 1 or > 100000 || input.MaximumDepth is < 0 or > 20 ||
+                !Uri.TryCreate(input.Seed, UriKind.Absolute, out var raw) || raw.UserInfo.Length > 0 ||
+                normalizer.Normalize(input.Seed) is not { } seed || seed.AbsoluteUri.Length > 2048 || !(await validator.ValidateAsync(seed, token)).IsAllowed)
+                return Results.BadRequest();
+            var job = await frontier.CreateJobAsync(Guid.NewGuid().ToString("N"),
+                new([seed], CrawlScope.SeedHosts, new(input.MaximumPages, input.MaximumDepth)), token);
+            return Results.Accepted("/api/crawl/" + job.Id, job);
+        });
+        admin.MapGet("/crawl/{id}", async Task<IResult> (string id, ICrawlFrontier frontier, CancellationToken token) =>
+            await frontier.GetJobAsync(id, token) is { } job ? Results.Ok(job) : Results.NotFound());
+        admin.MapPost("/crawl/{id}/cancel", async Task<IResult> (string id, ICrawlFrontier frontier, CancellationToken token) =>
+            await frontier.CancelJobAsync(id, token) ? Results.NoContent() : Results.Conflict());
+        admin.MapPost("/index", async Task<IResult> (IndexInput input, IndexWorker worker, LuceneSearcherSource index, CancellationToken token) =>
+        {
+            if (input.Action == "refresh") worker.RequestRefresh();
+            else if (input.Action == "rebuild")
+            {
+                if (worker.Status.Rebuilding || File.Exists(index.RequestPath)) return Results.Conflict();
+                await File.WriteAllTextAsync(index.RequestPath, "", token);
+            }
+            else return Results.BadRequest();
+            return Results.Accepted("/api/index/status");
+        });
+    }
+
+    private static bool TryName<T>(string name, out T value) where T : struct, Enum =>
+        Enum.TryParse(name, true, out value) && string.Equals(Enum.GetName(value), name, StringComparison.OrdinalIgnoreCase);
+}

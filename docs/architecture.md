@@ -6,7 +6,7 @@ Hearth Search is a self-hosted web search and discovery engine. The [technical i
 
 ASP.NET Core hosts the six .NET 10 modules in one process. At start-up, the API applies the Turso migrations and starts the [crawler](features/crawling-frontier-fetching-extraction.md) and [index worker](features/lucene-index-schema.md). It exposes health, readiness and index status endpoints.
 
-The [local search service](features/local-search.md) queries Lucene directly for web, image and video results. It also provides snippets, spelling suggestions, autocomplete, SafeSearch and caching. The public search endpoints, Angular client and optional live provider in the diagram are planned.
+The [local search service](features/local-search.md) queries Lucene directly for web, image and video results. It also provides snippets, spelling suggestions, autocomplete, SafeSearch and caching. The [HTTP API](features/search-api.md) serves the Angular client. SearchRouter calls the local service directly for local requests. For explicit live or blended queries it uses the Core ILiveSearchProvider contract and an independently bounded SearXNG adapter in Infrastructure.
 
 ## Module boundaries
 
@@ -54,7 +54,7 @@ Use bounded BM25 retrieval and top-K reranking with authority and freshness. Kee
 
 ### Web frontend
 
-The planned browser frontend is a standalone Angular application with TypeScript, Angular Router, Signals, RxJS and typed HttpClient services. Angular provides consistent component, routing and form conventions for search and administrative workflows. Keep API contracts at the service boundary, use shared brand tokens and lazy-load administration routes to limit the initial search bundle. ASP.NET Core serves the compiled browser assets and same-origin REST endpoints. Node.js is a development and build dependency. See the [frontend feature plan](features/web-frontend.md).
+The browser frontend is a standalone Angular application with TypeScript, Angular Router, Signals, RxJS and typed HttpClient services. Angular provides consistent component, routing and form conventions for search and administrative workflows. Keep API contracts at the service boundary, use shared brand tokens and lazy-load administration routes to limit the initial search bundle. ASP.NET Core serves the compiled browser assets and same-origin REST endpoints. Node.js is a development and build dependency. See the [frontend feature plan](features/web-frontend.md).
 
 ### Hosting and operations
 

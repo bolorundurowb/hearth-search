@@ -1,6 +1,6 @@
 # Angular web frontend
 
-The [technical plan](../technical-plan.md#8-web-api-and-frontend) schedules the Angular interface for Phase 5. Search and administration will share a single browser application.
+The [Angular client](../../web/main.ts) provides search and administration through the [HTTP API](search-api.md).
 
 ## Approved design
 
@@ -30,18 +30,18 @@ Serve the fonts locally. The prototype embeds the following unmodified variable 
 
 ## Framework and architecture
 
-Use TypeScript and the Angular CLI. Measure the initial download size and load administration routes only when users open them.
+Run the [build instructions](../../README.md#development) before starting or publishing the API. The build uses the Angular 22.3.4 ahead-of-time compiler and linker directly with esbuild 0.28.2, TypeScript 6.0.3, RxJS 7.8.2 and Node.js 26.13.0. This avoids installing a full CLI workspace for two routes. Initial JavaScript measured about 156 KiB with gzip. Administration loads on demand. The build extracts and verifies the three fonts from the prototype.
 
 - Use standalone components, Angular Router and reactive forms where appropriate.
 - Use Signals for local UI state and RxJS for asynchronous request flows, including debounced autocomplete and cancellation of superseded searches.
 - Centralise typed REST integration in HttpClient services. Keep search scope and pagination reproducible through URL parameters.
 - Use semantic HTML, responsive CSS and the supplied [theme tokens](../../assets/branding/hearth-search-theme.css). Retain system theme detection and persistent manual selection.
-- Pin supported Angular, Node.js, TypeScript and RxJS versions using the [Angular compatibility table](https://angular.dev/reference/versions) at scaffolding. Commit the npm lockfile and audit exact direct and transitive dependency licences before adoption.
+- Review the [Angular compatibility table](https://angular.dev/reference/versions) before upgrades. The [build](../../web/build.mjs) checks the reviewed lockfile digest and licence identifiers. Review every changed package and binary before updating that digest. The lock includes MIT, Apache-2.0, ISC and 0BSD packages and CC-BY-4.0 browser compatibility data used by build tooling. Keep notices.txt for Angular, RxJS, tslib and the three fonts in the publish output.
 
 ## Hosting and operations
 
-Build static browser assets using Angular CLI in CI and the container build. Include them in ASP.NET Core's publish output, serving requests to the same origin with a client-route fallback that preserves API and health responses. The runtime image uses ASP.NET Core. Keep provider credentials and administrative authorisation on the server. Use polling for operation progress initially.
+CI builds into the API's generated wwwroot. Hash routes keep client navigation separate from API and health endpoints. The footer uses the assembly revision. For releases built outside Git pass the deployed commit as the MSBuild SourceRevisionId property and verify the link. Development builds without revision metadata fall back to master. The runtime image uses ASP.NET Core. Keep provider credentials and administrative authorisation on the server. Use polling for operation progress initially.
 
 ## Design and verification
 
-See the [interface design prompt](../frontend-design-prompt.md) for planned screens and interaction states. Confirm layouts on mobile and desktop, keyboard and screen-reader interaction, WCAG AA contrast, theme persistence, search cancellation, partial failures, administrative authorisation, deep linking, and the version-specific corresponding-source link. Verify the production build, dependency audit and integration with the published ASP.NET Core application. Select exact frontend testing tools during scaffolding.
+See the [interface design prompt](../frontend-design-prompt.md) for planned screens and interaction states. Confirm layouts on mobile and desktop, keyboard and screen-reader interaction, WCAG AA contrast, theme persistence, search cancellation, partial failures, administrative authorisation, deep linking, and the version-specific corresponding-source link. Verify the production build, dependency audit and integration with the published ASP.NET Core application. In Chromium, search a crawled page, switch categories, toggle the theme and check administration on a narrow viewport. Open a shared live-search URL in a fresh tab and verify that it defaults to Local.

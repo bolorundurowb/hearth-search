@@ -4,7 +4,7 @@ Use `ISearchService` for web, image and video searches or autocomplete. Each req
 
 The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21) and [22](https://github.com/bolorundurowb/hearth-search/issues/22).
 
-The public HTTP endpoints are planned in [issue 23](https://github.com/bolorundurowb/hearth-search/issues/23).
+The [public HTTP endpoints](search-api.md) default to this local pipeline.
 
 ## Structure
 

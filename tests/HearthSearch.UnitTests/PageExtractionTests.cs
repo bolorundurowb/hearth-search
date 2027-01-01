@@ -8,6 +8,14 @@ public sealed class PageExtractionTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task AdjacentBlocksPreserveSearchTermsAndInlineWords()
+    {
+        var page = await new AngleSharpPageExtractor(new UrlNormalizer()).ExtractAsync(
+            new Uri("https://example.org"), "<h1>Bread</h1><p>Home<em>made</em> loaves</p>", Token);
+        Assert.Equal("Bread Homemade loaves", page.Text);
+    }
+
     [Theory]
     [InlineData("HTTPS://Example.ORG:443/docs/index.html?b=2&utm_source=news&a=1#section", "https://example.org/docs/index.html?a=1&b=2")]
     [InlineData("http://example.org:80", "http://example.org/")]

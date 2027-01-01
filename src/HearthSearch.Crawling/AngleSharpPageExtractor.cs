@@ -47,7 +47,7 @@ public sealed class AngleSharpPageExtractor(IUrlNormalizer urlNormalizer) : IPag
             node.Remove();
         }
 
-        string text = ContentHasher.NormalizeWhitespace(document.Body?.TextContent ?? string.Empty);
+        string text = ContentHasher.NormalizeWhitespace(BodyText(document.Body, cancellationToken));
         string contentHash = ContentHasher.ComputeExactHash(text);
         ulong simHash = ContentHasher.ComputeSimHash(text);
 
@@ -64,6 +64,36 @@ public sealed class AngleSharpPageExtractor(IUrlNormalizer urlNormalizer) : IPag
             media,
             contentHash,
             simHash);
+    }
+
+    // Inner text on adjacent blocks needs a separator even when the source HTML is minified.
+    private static string BodyText(INode? body, CancellationToken token)
+    {
+        if (body is null) return "";
+        var text = new System.Text.StringBuilder();
+        INode node = body;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (node is IText content) text.Append(content.Data);
+            if (IsBlock(node)) text.Append(' ');
+            if (node.FirstChild is { } child)
+            {
+                node = child;
+                continue;
+            }
+
+            while (node != body && node.NextSibling == null)
+            {
+                node = node.Parent!;
+                if (IsBlock(node)) text.Append(' ');
+            }
+            if (node == body) return text.ToString();
+            node = node.NextSibling!;
+        }
+
+        static bool IsBlock(INode node) => node is IElement { LocalName: "h1" or "h2" or "h3" or "h4" or
+            "h5" or "h6" or "p" or "li" or "div" or "br" or "td" or "th" or "section" or "article" };
     }
 
     private Uri ExtractCanonicalUrl(IDocument document, Uri fallback)

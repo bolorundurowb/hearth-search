@@ -1,0 +1,43 @@
+namespace HearthSearch.Core.Configuration;
+
+public sealed class BrowserOptions : IValidatableOptions
+{
+    public string? AdminToken { get; set; }
+    public bool ClickMetrics { get; set; }
+    public Engine[] Engines { get; set; } = [];
+    public Uri? Gateway { get; set; }
+    public bool AllowForwarding { get; set; }
+    public int TimeoutMs { get; set; } = 1500;
+    public int LiveConcurrency { get; set; } = 4;
+
+    public IEnumerable<string> Validate()
+    {
+        if (AdminToken != null && (AdminToken.Trim().Length < 32 || AdminToken.Trim() != AdminToken))
+            yield return "Browser:AdminToken must have at least 32 characters without surrounding whitespace.";
+        if (AllowForwarding && (Gateway is not { IsAbsoluteUri: true, Scheme: "https", AbsolutePath: "/", UserInfo: "", Query: "", Fragment: "" }))
+            yield return "Browser:Gateway must be an authorised HTTPS origin when forwarding is enabled.";
+        if (AllowForwarding && (Engines.Length is 0 or > 32 || Engines.Select(e => e.Name).Distinct().Count() != Engines.Length ||
+            Engines.Any(e => string.IsNullOrWhiteSpace(e.Name) || e.Name == "local" ||
+                !e.Name.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-') ||
+                string.IsNullOrWhiteSpace(e.Web) || new[] { e.Web, e.Images, e.Videos }.Any(x => x != null &&
+                    (string.IsNullOrWhiteSpace(x) || x.Contains(','))))))
+            yield return "Configure distinct named engines with a single engine identifier per supported category.";
+        if (TimeoutMs is < 100 or > 10000 || LiveConcurrency is < 1 or > 64)
+            yield return "Use 100–10000 ms and 1–64 concurrent gateway searches.";
+    }
+}
+
+public sealed class Engine
+{
+    public string Name { get; set; } = "";
+    public string Web { get; set; } = "";
+    public string? Images { get; set; }
+    public string? Videos { get; set; }
+
+    public string? For(Search.SearchType type) => type switch
+    {
+        Search.SearchType.Web => Web,
+        Search.SearchType.Images => Images,
+        _ => Videos
+    };
+}

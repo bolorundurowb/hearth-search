@@ -11,6 +11,7 @@ Start with the [setup instructions](../README.md#development) to build the solut
 | Save documents or import test data | [Transactional persistence and fixture import](features/transactional-persistence.md) |
 | Schedule visits, enforce host limits and extract pages | [Crawling and recovery](features/crawling-frontier-fetching-extraction.md) |
 | Monitor indexing or rebuild a lost index | [Lucene.NET schema and recovery](features/lucene-index-schema.md) |
+| Search from a browser, manage jobs and configure engines | [Search API and external engines](features/search-api.md) |
 | Write queries and interpret results | [Local search](features/local-search.md) |
 | Compute PageRank authority and tune reranking | [Authority and freshness reranking](features/authority-and-freshness-reranking.md) |
 

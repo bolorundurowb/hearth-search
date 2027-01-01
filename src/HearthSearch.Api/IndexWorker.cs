@@ -20,6 +20,8 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
     private LuceneIndex Index => source.Current;
     private volatile IndexStatus status = new(0, 0, 0, 0, 0);
     public IndexStatus Status => status;
+    private int refreshRequested;
+    public void RequestRefresh() => Interlocked.Exchange(ref refreshRequested, 1);
 
     public async ValueTask DisposeAsync()
     {
@@ -50,7 +52,7 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
                             batch = next;
                     }
                     var now = clock.GetUtcNow();
-                    if (now >= refresh)
+                    if (Interlocked.Exchange(ref refreshRequested, 0) != 0 || now >= refresh)
                     {
                         Index.Refresh(token);
                         refresh = now + options.RefreshInterval;
