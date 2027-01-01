@@ -6,7 +6,6 @@ using HearthSearch.Core.Persistence;
 using HearthSearch.Core.Search;
 using HearthSearch.Crawling;
 using HearthSearch.Infrastructure.Persistence;
-using HearthSearch.Indexing.Lucene;
 using HearthSearch.Search;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -37,12 +36,11 @@ public static class Program
         builder.Services.AddHostedService<DatabaseInitialization>();
         builder.Services.AddSingleton<IAsyncDocumentStorage>(services =>
             new AsyncDocumentStorage(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
-        builder.Services.AddSingleton<LuceneIndex>(services =>
-            new LuceneIndex(services.GetRequiredService<IOptions<IndexingOptions>>().Value));
+        builder.Services.AddSingleton<LuceneSearcherSource>(services =>
+            new LuceneSearcherSource(services.GetRequiredService<IOptions<IndexingOptions>>().Value));
         builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton<ISearcherSource, LuceneSearcherSource>();
         builder.Services.AddSingleton<ISearchService>(services => new SearchService(
-            services.GetRequiredService<ISearcherSource>(),
+            services.GetRequiredService<LuceneSearcherSource>(),
             services.GetRequiredService<IOptions<SearchOptions>>().Value,
             services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<AsyncCrawlFrontier>(services => new AsyncCrawlFrontier(

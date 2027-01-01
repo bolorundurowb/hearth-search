@@ -89,14 +89,14 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
         long freshTimestamp = now.ToUnixTimeMilliseconds();
         long staleTimestamp = now.AddDays(-180).ToUnixTimeMilliseconds();
 
-        using var index = new LuceneIndex(new IndexingOptions { Path = Path.Combine(directory.FullName, "index") });
-        index.Upsert(new IndexedDocument("low", 1, "https://example.org/low", "Hearth", "Hearth stove", [], "en", staleTimestamp, 0.1, []), Token);
-        index.Upsert(new IndexedDocument("fresh", 1, "https://example.org/fresh", "Hearth", "Hearth stove", [], "en", freshTimestamp, 0.1, []), Token);
-        index.Upsert(new IndexedDocument("auth", 1, "https://example.org/auth", "Hearth", "Hearth stove", [], "en", staleTimestamp, 1.0, []), Token);
-        index.Upsert(new IndexedDocument("both", 1, "https://example.org/both", "Hearth", "Hearth stove", [], "en", freshTimestamp, 1.0, []), Token);
-        index.Refresh(Token);
+        using var source = new LuceneSearcherSource(new IndexingOptions { Path = Path.Combine(directory.FullName, "index") });
+        source.Current.Upsert(new IndexedDocument("low", 1, "https://example.org/low", "Hearth", "Hearth stove", [], "en", staleTimestamp, 0.1, []), Token);
+        source.Current.Upsert(new IndexedDocument("fresh", 1, "https://example.org/fresh", "Hearth", "Hearth stove", [], "en", freshTimestamp, 0.1, []), Token);
+        source.Current.Upsert(new IndexedDocument("auth", 1, "https://example.org/auth", "Hearth", "Hearth stove", [], "en", staleTimestamp, 1.0, []), Token);
+        source.Current.Upsert(new IndexedDocument("both", 1, "https://example.org/both", "Hearth", "Hearth stove", [], "en", freshTimestamp, 1.0, []), Token);
+        source.Current.Refresh(Token);
 
-        var service = new SearchService(new LuceneSearcherSource(index), new SearchOptions(), clock);
+        var service = new SearchService(source, new SearchOptions(), clock);
         var response = await service.SearchAsync(new SearchRequest("hearth"), Token);
 
         var ids = response.Results.Cast<WebHit>()

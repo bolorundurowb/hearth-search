@@ -12,10 +12,15 @@ namespace HearthSearch.IntegrationTests;
 public sealed class SearchServiceTests : IDisposable
 {
     private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("hearth-search-");
+    private readonly LuceneSearcherSource source;
     private readonly LuceneIndex index;
     private readonly ManualTimeProvider time = new();
 
-    public SearchServiceTests() => index = new LuceneIndex(new IndexingOptions { Path = directory.FullName });
+    public SearchServiceTests()
+    {
+        source = new LuceneSearcherSource(new IndexingOptions { Path = directory.FullName });
+        index = source.Current;
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -422,7 +427,7 @@ public sealed class SearchServiceTests : IDisposable
         response.Results.Cast<WebHit>().Select(hit => Path.GetFileNameWithoutExtension(new Uri(hit.Url).AbsolutePath));
 
     private SearchService Service(SearchOptions? options = null) =>
-        new(new LuceneSearcherSource(index), options ?? new SearchOptions(), time);
+        new(source, options ?? new SearchOptions(), time);
 
     private void Add(params IndexedDocument[] documents)
     {
@@ -436,7 +441,7 @@ public sealed class SearchServiceTests : IDisposable
 
     public void Dispose()
     {
-        index.Dispose();
+        source.Dispose();
         directory.Delete(recursive: true);
     }
 

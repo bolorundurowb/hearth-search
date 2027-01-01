@@ -7,17 +7,25 @@ using Microsoft.Extensions.Options;
 
 namespace HearthSearch.Api;
 
-public sealed record IndexStatus(long Generation, long Checkpoint, long Pending, long Stale, long Failures)
+public sealed record IndexStatus(long Generation, long Checkpoint, long Pending, long Stale, long Failures,
+    string Active = "original", bool Rebuilding = false, long Scanned = 0)
 {
     public string Schema => IndexSchema.Version;
     public string Analyzer => IndexSchema.AnalyzerVersion;
 }
 
-public sealed class IndexWorker(IndexOutbox outbox, LuceneIndex index, IOptions<IndexingOptions> configuration,
-    TimeProvider clock, ILogger<IndexWorker> logger) : BackgroundService
+public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source, IOptions<IndexingOptions> configuration,
+    TimeProvider clock, ILogger<IndexWorker> logger) : BackgroundService, IAsyncDisposable
 {
+    private LuceneIndex Index => source.Current;
     private volatile IndexStatus status = new(0, 0, 0, 0, 0);
     public IndexStatus Status => status;
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync(CancellationToken.None);
+        Dispose();
+    }
 
     protected override async Task ExecuteAsync(CancellationToken token)
     {
@@ -33,22 +41,18 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneIndex index, IOptions<
                 {
                     if (batch is null)
                     {
+                        if (File.Exists(source.RequestPath))
+                            await RebuildAsync(token);
                         var next = await outbox.ReadAsync(token);
-                        status = status with { Pending = next.Pending, Checkpoint = next.Checkpoint, Generation = index.Generation };
-                        foreach (var change in next.Changes.Where(change => !change.Stale))
-                        {
-                            if (change.Document is { } document)
-                                index.Upsert(document, token);
-                            else
-                                index.Delete(change.Id, token);
-                        }
+                        status = status with { Pending = next.Pending, Checkpoint = next.Checkpoint, Generation = Index.Generation, Active = source.Name };
+                        Apply(Index, next, token);
                         if (next.Changes.Count > 0)
                             batch = next;
                     }
                     var now = clock.GetUtcNow();
                     if (now >= refresh)
                     {
-                        index.Refresh(token);
+                        Index.Refresh(token);
                         refresh = now + options.RefreshInterval;
                     }
                     if (now >= commit || batch?.Pending > batch?.Changes.Count)
@@ -77,13 +81,65 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneIndex index, IOptions<
         }
     }
 
+    private async Task RebuildAsync(CancellationToken token)
+    {
+        status = status with { Rebuilding = true, Scanned = 0, Active = source.Name };
+        logger.LogInformation("Rebuilding index from generation {Generation}", source.Name);
+        try
+        {
+            await source.ReplaceAsync(async candidate =>
+            {
+                var last = await outbox.LastIdAsync(token);
+                var cursor = "";
+                while (true)
+                {
+                    var documents = await outbox.ScanAsync(cursor, last, token);
+                    if (documents.Count == 0)
+                        break;
+                    foreach (var document in documents)
+                        candidate.Upsert(document, token);
+                    cursor = documents[^1].Id;
+                    status = status with { Scanned = status.Scanned + documents.Count };
+                }
+
+                // This worker alone acknowledges changes. Leave replay pending until activation succeeds.
+                long through = await outbox.WatermarkAsync(token);
+                long after = 0;
+                while (after < through)
+                {
+                    var replay = await outbox.ReadAsync(token, after, through);
+                    if (replay.Changes.Count == 0)
+                        break;
+                    Apply(candidate, replay, token);
+                    after = replay.Changes[^1].Sequence;
+                }
+            }, token);
+            logger.LogInformation("Activated index generation {Generation}", source.Name);
+        }
+        finally
+        {
+            status = status with { Rebuilding = false, Active = source.Name, Generation = Index.Generation };
+        }
+    }
+
+    private static void Apply(LuceneIndex index, IndexBatch batch, CancellationToken token)
+    {
+        foreach (var change in batch.Changes.Where(change => !change.Stale))
+        {
+            if (change.Document is { } document)
+                index.Upsert(document, token);
+            else
+                index.Delete(change.Id, token);
+        }
+    }
+
     private async Task CommitAsync(IndexBatch batch, CancellationToken token)
     {
-        index.Commit(token);
+        Index.Commit(token);
         await outbox.AcknowledgeAsync(batch, token);
         status = status with
         {
-            Generation = index.Generation,
+            Generation = Index.Generation,
             Checkpoint = batch.Changes[^1].Sequence,
             Pending = batch.Pending - batch.Changes.Count,
             Stale = status.Stale + batch.Changes.Count(change => change.Stale)

@@ -29,7 +29,7 @@ Text fields use StandardAnalyzer with an empty stop-word set to preserve phrase 
 
 ## Lifecycle and integration
 
-The API registers one lazily constructed LuceneIndex singleton using IndexingOptions.Path (default data/index). The index opens an FSDirectory and owns a long-lived IndexWriter, analyzer and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
+The API registers one LuceneSearcherSource singleton managing LuceneIndex instances using IndexingOptions.Path (default data/index). The index opens an FSDirectory and owns a long-lived IndexWriter, analyzer and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
 
 Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. An overload also supplies the snapshot generation, which increases when a refresh publishes changes and is used to invalidate cached responses. It is not stable across restarts. Callers materialize results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
 
@@ -39,9 +39,21 @@ The API runs one IndexWorker after migration. It reads pending changes in sequen
 
 Indexing RefreshInterval controls reader visibility. CommitInterval controls durability, with earlier commits for backlog and shutdown. Only committed batches receive processed_at timestamps. An interruption between commit and acknowledgement repeats stable-ID updates on restart. A failed batch stays pending and retries after one second. Persistent failures block later changes.
 
-GET /api/index/status returns the Lucene commit generation, schema and analyzer versions, acknowledged sequence checkpoint, pending event count at last sampling, and process-local stale and failure counts. Rebuild and generation switching are tracked in #16.
+GET /api/index/status returns the Lucene commit generation, schema and analyzer versions, acknowledged sequence checkpoint, pending event count at last sampling, and process-local stale and failure counts. The status also reports the active directory name, whether a rebuild is running and how many documents the last or current scan loaded. Commit numbers are local to each directory.
 
-Integration tests reopen a committed index before acknowledgement, replay changes, reject a stale delete and verify reader visibility before durable acknowledgement. The Windows x64 Release index benchmark processed 10,000 documents including commit and refresh in 1.650 seconds (6,059 documents/s), with p95 of 0.030 ms for 500 top-ten queries. This measures Lucene directly.
+## Rebuild and loss recovery
+
+Create an empty file named REBUILD in the configured index root to request a rebuild. The worker checks between batches. Requests coalesce until it removes the file. Keep the root writable and exclusive to one application process. No remote administration route is exposed.
+
+On first start, upgrade from a flat index, or restart with a missing active index, the service records the request before opening Lucene. An existing compatible flat index remains searchable during migration. Without a usable prior snapshot, queries see an empty index until activation. For damaged or incompatible files, stop the service, move the index root aside and restart with the authoritative database intact.
+
+The single index worker scans Turso by document ID up to the initial maximum ID. Each bounded transaction loads current content and media and excludes rows covered by newer delete events. Crawling can continue. After the scan the worker samples the outbox high watermark and replays pending events through it in bounded batches using the normal version checks. Acknowledgements pause during the rebuild, so changes behind the scan cursor stay available. Normal indexing resumes with idempotent replay and handles later changes.
+
+The worker commits and refreshes a separate directory before replacing CURRENT by same-directory rename. New queries then use the new snapshot. Existing queries keep their original reader until release. The query analyzer lives across switches. Failed builds leave the request for retry. A restart after publication but before request removal can repeat the build safely. Allow disk space for both generations and pending changes. Retired managed generations are removed after readers drain. The original flat files and directories orphaned by abrupt termination can remain on disk. Check CURRENT before offline cleanup.
+
+Tests hold a reader through activation, cancel a candidate, reopen the published generation, restore acknowledged data after index loss and exit a child process after commit before acknowledgement. They also exercise stale updates and deletes with single-row batches.
+
+The Windows x64 Release index benchmark processed 10,000 documents including commit and refresh in 1.364 seconds (7,331 documents/s), with p95 of 0.025 ms for 500 top-ten queries. This measures Lucene directly and excludes Turso scanning and generation switching.
 
 ## Dependency review
 

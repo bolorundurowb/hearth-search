@@ -46,7 +46,7 @@ Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsi
 
 ### Indexing and search
 
-Lucene.NET is a rebuildable derived index. The [index schema and lifecycle](features/lucene-index-schema.md) define persistent fields, analyzer and schema metadata, stable identity, explicit BM25 and independent refresh and commit primitives. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. Rebuild in a separate generation, catch up and activate atomically while existing readers finish.
+Lucene.NET is a rebuildable derived index. The [index schema and lifecycle](features/lucene-index-schema.md) define persistent fields, analyzer and schema metadata, stable identity, explicit BM25 and independent refresh and commit primitives. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. The index worker scans versioned documents in bounded transactions, replays pending changes through a sampled watermark and publishes the committed directory by replacing CURRENT. Existing readers finish on the retired generation. A persistent REBUILD file requests the same process after index loss.
 
 Use bounded BM25 retrieval and top-K reranking with authority and freshness. Keep local queries independent of external provider calls, and make live search optional. Sanitize extracted content and generated snippets.
 
