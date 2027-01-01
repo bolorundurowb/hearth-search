@@ -1,0 +1,19 @@
+services:
+  hearth-search:
+    image: ${HEARTH_IMAGE:-ghcr.io/bolorundurowb/hearth-search:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "4327:4327"
+    environment:
+      ASPNETCORE_HTTP_PORTS: "4327"
+      Database__Path: /data/db/hearth.db
+      Indexing__Path: /data/index
+    volumes:
+      - hearth-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  hearth-data:

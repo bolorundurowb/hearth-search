@@ -1,0 +1,297 @@
+name: Publish Container
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'SemVer version tag to release (for example v1.2.3 or v1.2.3-rc.1)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Build, test and scan without pushing to registries'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-container
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.semver.outputs.version }}
+      major: ${{ steps.semver.outputs.major }}
+      minor: ${{ steps.semver.outputs.minor }}
+      is_prerelease: ${{ steps.semver.outputs.is_prerelease }}
+      short_sha: ${{ steps.semver.outputs.short_sha }}
+      dry_run: ${{ steps.semver.outputs.dry_run }}
+    steps:
+      - name: Configure Git object format
+        shell: bash
+        run: |
+          if [ "${#GITHUB_SHA}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate SemVer tag policy
+        id: semver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_TAG="${{ inputs.version }}"
+            DRY_RUN="${{ inputs.dry_run }}"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+            DRY_RUN="false"
+          fi
+
+          if ! [[ "$RAW_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?$ ]]; then
+            echo "Invalid SemVer tag: $RAW_TAG (expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-PRERELEASE)" >&2
+            exit 1
+          fi
+
+          VERSION="${RAW_TAG#v}"
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+          if [ -n "${BASH_REMATCH[4]}" ]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+
+          {
+            echo "version=$VERSION"
+            echo "major=$MAJOR"
+            echo "minor=$MINOR"
+            echo "is_prerelease=$IS_PRERELEASE"
+            echo "short_sha=$SHORT_SHA"
+            echo "dry_run=$DRY_RUN"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.0'
+      - run: npm ci --ignore-scripts && npm run build
+        working-directory: web
+      - run: dotnet restore HearthSearch.slnx --locked-mode
+      - name: Verify dependency licenses
+        shell: pwsh
+        run: ./scripts/check-dependency-licenses.ps1
+      - run: dotnet build HearthSearch.slnx --configuration Release --no-restore
+      - run: dotnet test --solution HearthSearch.slnx --configuration Release --no-build --no-restore
+
+  verify-platforms:
+    needs: validate
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Configure Git object format
+        shell: bash
+        run: |
+          if [ "${#GITHUB_SHA}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build platform image for verification
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: hearth-search:verify-${{ needs.validate.outputs.version }}
+          build-args: |
+            APP_VERSION=${{ needs.validate.outputs.version }}
+            SOURCE_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=release-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.platform }}
+      - name: Run container smoke tests
+        shell: bash
+        run: bash ./scripts/smoke-test-container.sh "hearth-search:verify-${{ needs.validate.outputs.version }}"
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: hearth-search:verify-${{ needs.validate.outputs.version }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+  publish:
+    needs: [validate, verify-platforms]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: container-release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/hearth-search
+      DOCKERHUB_IMAGE: docker.io/${{ github.repository_owner }}/hearth-search
+    steps:
+      - name: Configure Git object format
+        shell: bash
+        run: |
+          if [ "${#GITHUB_SHA}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Generate OCI metadata
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: |
+            ${{ env.GHCR_IMAGE }}
+          labels: |
+            org.opencontainers.image.title=Hearth Search
+            org.opencontainers.image.description=Self-hosted web crawler, search index and browser interface
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.validate.outputs.version }}
+      - name: Log in to GHCR
+        if: needs.validate.outputs.dry_run != 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Log in to Docker Hub
+        if: needs.validate.outputs.dry_run != 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Enforce version immutability
+        if: needs.validate.outputs.dry_run != 'true'
+        shell: bash
+        run: |
+          VERSION="${{ needs.validate.outputs.version }}"
+          for REF in "${GHCR_IMAGE}:${VERSION}" "${DOCKERHUB_IMAGE}:${VERSION}"; do
+            if docker buildx imagetools inspect "$REF" >/dev/null 2>&1; then
+              echo "Refusing to overwrite existing immutable tag $REF" >&2
+              exit 1
+            fi
+          done
+      - name: Build and publish versioned multi-platform manifest
+        id: build_publish
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ needs.validate.outputs.dry_run != 'true' }}
+          sbom: true
+          provenance: mode=max
+          tags: |
+            ${{ env.GHCR_IMAGE }}:${{ needs.validate.outputs.version }}
+            ${{ env.GHCR_IMAGE }}:sha-${{ needs.validate.outputs.short_sha }}
+            ${{ env.DOCKERHUB_IMAGE }}:${{ needs.validate.outputs.version }}
+            ${{ env.DOCKERHUB_IMAGE }}:sha-${{ needs.validate.outputs.short_sha }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ needs.validate.outputs.version }}
+            SOURCE_REVISION=${{ github.sha }}
+          cache-from: |
+            type=gha,scope=release-linux/amd64
+            type=gha,scope=release-linux/arm64
+      - name: Verify dual-registry digests and pullability
+        if: needs.validate.outputs.dry_run != 'true'
+        shell: bash
+        run: |
+          bash ./scripts/verify-release-artifacts.sh \
+            "${GHCR_IMAGE}:${{ needs.validate.outputs.version }}" \
+            "${DOCKERHUB_IMAGE}:${{ needs.validate.outputs.version }}"
+      - name: Update mutable stable aliases
+        if: needs.validate.outputs.dry_run != 'true' && needs.validate.outputs.is_prerelease != 'true'
+        shell: bash
+        run: |
+          VERSION="${{ needs.validate.outputs.version }}"
+          MINOR="${{ needs.validate.outputs.minor }}"
+          MAJOR="${{ needs.validate.outputs.major }}"
+          for IMG in "$GHCR_IMAGE" "$DOCKERHUB_IMAGE"; do
+            docker buildx imagetools create -t "${IMG}:${MINOR}" -t "${IMG}:${MAJOR}" -t "${IMG}:latest" "${IMG}:${VERSION}"
+          done
+      - name: Create GitHub release
+        if: needs.validate.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          IS_PRERELEASE: ${{ needs.validate.outputs.is_prerelease }}
+          DIGEST: ${{ steps.build_publish.outputs.digest }}
+        shell: bash
+        run: |
+          TAG="v${VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "GitHub release $TAG already exists; leaving it unchanged."
+            exit 0
+          fi
+
+          NOTES="Container images:
+          GHCR: ${GHCR_IMAGE}:${VERSION}
+          Docker Hub: ${DOCKERHUB_IMAGE}:${VERSION}
+          Digest: ${DIGEST}
+          Platforms: linux/amd64, linux/arm64"
+
+          ARGS=(--title "Hearth Search $TAG" --generate-notes --notes "$NOTES" --repo "$GITHUB_REPOSITORY")
+          if [ "${{ github.event_name }}" = "push" ]; then
+            ARGS+=(--verify-tag)
+          else
+            ARGS+=(--target "${GITHUB_SHA}")
+          fi
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+
+          gh release create "$TAG" "${ARGS[@]}"
+      - name: Write release report
+        shell: bash
+        run: |
+          cat > release-report.md <<EOF
+          # Hearth Search Release Report
+
+          - **Version**: \`${{ needs.validate.outputs.version }}\`
+          - **Prerelease**: \`${{ needs.validate.outputs.is_prerelease }}\`
+          - **Dry run**: \`${{ needs.validate.outputs.dry_run }}\`
+          - **Commit**: \`${{ github.sha }}\`
+          - **Platforms**: \`linux/amd64\`, \`linux/arm64\`
+          - **Digest**: \`${{ steps.build_publish.outputs.digest }}\`
+          - **GHCR**: \`${GHCR_IMAGE}:${{ needs.validate.outputs.version }}\`
+          - **Docker Hub**: \`${DOCKERHUB_IMAGE}:${{ needs.validate.outputs.version }}\`
+          - **SBOM & Provenance**: Enabled (\`sbom: true\`, \`provenance: mode=max\`)
+          EOF
+          if [ "${{ needs.validate.outputs.dry_run }}" != "true" ]; then
+            echo "- **GitHub Release**: \`https://github.com/${{ github.repository }}/releases/tag/v${{ needs.validate.outputs.version }}\`" >> release-report.md
+          fi
+          cat release-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload release report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-report-${{ needs.validate.outputs.version }}
+          path: release-report.md
+          retention-days: 90

@@ -232,7 +232,7 @@ Secrets come from environment variables or secret stores. Run with a persistent 
 
 Deliver a root Dockerfile, .dockerignore and compose.yaml as part of the application. Build a single OCI image with a multi-stage Dockerfile using Node.js for the Angular production build, the .NET 10 SDK for restore and publish and the ASP.NET Core runtime for execution. Include the compiled Angular browser assets in the application publish output. Use a glibc-based Linux runtime initially to maximise compatibility with Turso native libraries. Publish release builds for Linux amd64 and arm64, verifying Turso client and Lucene.NET compatibility on both platforms.
 
-- Run as an unprivileged application user, listen on port 8080 and use an exec-form entrypoint for graceful signal handling.
+- Run as an unprivileged application user, listen on port 4327 and use an exec-form entrypoint for graceful signal handling.
 - Include compiled application, static assets and required native libraries. Exclude source, test fixtures, database files, tokens and local indexes.
 - Store persistent Lucene data under /data/index and embedded Turso database files under /data/db. Mount a named volume at /data with suitable ownership.
 - Configure the embedded database path at runtime. Never bake credentials into images or build arguments.
@@ -247,9 +247,9 @@ services:
   hearth-search:
     image: ghcr.io/OWNER/hearth-search:latest
     ports:
-      - "8080:8080"
+      - "4327:4327"
     environment:
-      ASPNETCORE_HTTP_PORTS: "8080"
+      ASPNETCORE_HTTP_PORTS: "4327"
       Database__Path: /data/db/hearth.db
       Indexing__Path: /data/index
     volumes:

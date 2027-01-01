@@ -7,7 +7,7 @@ The API brings together the [six application modules](../architecture.md#module-
 Run this command from the repository root after [building the solution](../../README.md#development).
 
 ```sh
-dotnet run --project src/HearthSearch.Api -- --urls http://localhost:8080
+dotnet run --project src/HearthSearch.Api -- --urls http://localhost:4327
 ```
 
 | Endpoint | What it tells you |
