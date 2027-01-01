@@ -71,6 +71,28 @@ public sealed class CrawlFrontierTests : IDisposable
 
         Assert.Empty(await frontier.LeaseAsync(1, Token));
         await AssertJob(frontier, CrawlJobStatus.Completed, new CrawlStatistics(0, 0, 0, 1, 0));
+        Assert.Equal("TransientError", Assert.Single((await frontier.ProgressAsync("job", Token))!.Failures).Reason);
+    }
+
+    [Fact]
+    public async Task RepeatedlyExpiredLeaseKeepsARecurringSiteOnItsSchedule()
+    {
+        await using var frontier = OpenFrontier();
+        var scope = new CrawlScope(["a.test"]) { IntervalHours = 6 };
+        await frontier.CreateJobAsync("job", Job("https://a.test/") with { Scope = scope }, Token);
+        for (int attempt = 0; attempt < crawling.MaximumAttempts; attempt++)
+        {
+            Assert.Single(await frontier.LeaseAsync(1, Token));
+            time.Advance(crawling.LeaseDuration);
+        }
+
+        Assert.Empty(await frontier.LeaseAsync(1, Token));
+        var progress = (await frontier.ProgressAsync("job", Token))!;
+        Assert.Equal(CrawlJobStatus.Running, progress.Job.Status);
+        Assert.Equal(time.GetUtcNow().AddHours(6).ToUnixTimeMilliseconds(), progress.NextVisit);
+        Assert.Single(progress.Failures);
+        time.Advance(TimeSpan.FromHours(6));
+        Assert.Equal(1, Assert.Single(await frontier.LeaseAsync(1, Token)).Attempt);
     }
 
     [Fact]
@@ -305,6 +327,86 @@ public sealed class CrawlFrontierTests : IDisposable
             await Task.Delay(25, token);
         await worker.StopAsync(token);
         Assert.Equal("success", Assert.Single((await outbox.ReadAsync(token)).Changes).Document!.Body);
+    }
+
+    [Fact]
+    public async Task ScheduleEditsInvalidateExcludedWorkAndSurviveRestart()
+    {
+        var schedule = new CrawlScope(["a.test"], true)
+        {
+            IntervalHours = 6,
+            FirstVisit = time.GetUtcNow().AddHours(1)
+        };
+        var definition = Job("https://a.test/") with { Scope = schedule };
+        await using (var frontier = OpenFrontier())
+        {
+            await frontier.CreateJobAsync("managed", definition, Token);
+            Assert.Empty(await frontier.LeaseAsync(1, Token));
+            time.Advance(TimeSpan.FromHours(1));
+            var seed = Assert.Single(await frontier.LeaseAsync(1, Token));
+            var extractor = new AngleSharpPageExtractor(new UrlNormalizer());
+            var page = await extractor.ExtractAsync(seed.Url,
+                "<p>Seed</p><a href='/private/a'>One</a><a href='https://sub.a.test/b'>Two</a>", Token);
+            Assert.True(await frontier.SaveAsync(seed, new(FetchOutcome.Ok, seed.Url), page, Token));
+            var leased = Assert.Single(await frontier.LeaseAsync(1, Token));
+            var restricted = new CrawlScope(["a.test"]) { IntervalHours = 2, ExcludedPaths = ["/private/"] };
+            Assert.True(await frontier.EditAsync("managed", restricted, Token));
+            Assert.False(await frontier.CompleteAsync(leased, Token));
+            Assert.Empty(await frontier.LeaseAsync(2, Token));
+            Assert.Equal(0, await frontier.EnqueueAsync("managed", [Entry("https://a.test/private/x", 1)], Token));
+            Assert.True(await frontier.PauseJobAsync("managed", Token));
+        }
+
+        await using var restarted = OpenFrontier();
+        var duplicate = await restarted.CreateJobAsync("again", definition, Token);
+        Assert.Equal("managed", duplicate.Id);
+        var progress = (await restarted.ProgressAsync("managed", Token))!;
+        Assert.Equal(1, progress.Visits);
+        Assert.Equal(2, progress.Job.Statistics.Cancelled);
+        Assert.Equal(time.GetUtcNow().AddHours(6).ToUnixTimeMilliseconds(), progress.NextVisit);
+        Assert.NotNull(progress.FirstDocument);
+        time.Advance(TimeSpan.FromHours(6));
+        Assert.Empty(await restarted.LeaseAsync(1, Token));
+        Assert.True(await restarted.ResumeJobAsync("managed", Token));
+        var refresh = Assert.Single(await restarted.LeaseAsync(5, Token));
+        Assert.True(await restarted.SaveAsync(refresh, new(FetchOutcome.NotModified, refresh.Url), null, Token));
+        Assert.Equal(time.GetUtcNow().AddHours(2).ToUnixTimeMilliseconds(),
+            (await restarted.ProgressAsync("managed", Token))!.NextVisit);
+        Assert.True(await restarted.EditAsync("managed", schedule, Token));
+        Assert.Equal(3, (await restarted.GetJobAsync("managed", Token))!.Statistics.Pending);
+    }
+
+    [Fact]
+    public async Task FilteredHistoryAndSafeFailureDetailsSurviveCancellationAndRestart()
+    {
+        await using (var frontier = OpenFrontier())
+        {
+            for (int i = 0; i < 11; i++)
+            {
+                var job = Job($"https://a.test/{i}?secret=hidden") with
+                {
+                    Scope = new CrawlScope(["a.test"]) { IntervalHours = 1 }
+                };
+                await frontier.CreateJobAsync($"job{i}", job, Token);
+                var lease = Assert.Single(await frontier.LeaseAsync(1, Token));
+                await frontier.FailAsync(lease, false, null, FetchOutcome.BlockedByRobots, Token);
+                Assert.True(await frontier.CancelJobAsync(lease.JobId, Token));
+                Assert.False(await frontier.CancelJobAsync(lease.JobId, Token));
+            }
+        }
+
+        await using var reopened = OpenFrontier();
+        var first = await reopened.JobsAsync("a.test", "cancelled", 1, Token);
+        Assert.True(first.More);
+        Assert.Equal(10, first.Jobs.Count);
+        Assert.Equal("job10", first.Jobs[0].Id);
+        Assert.Equal("a.test", first.Failures[0].Host);
+        Assert.Equal("BlockedByRobots", first.Failures[0].Reason);
+        Assert.DoesNotContain("hidden", System.Text.Json.JsonSerializer.Serialize(first));
+        Assert.Equal("job0", Assert.Single((await reopened.JobsAsync("a.test", "", 2, Token)).Jobs).Id);
+        Assert.Empty((await reopened.JobsAsync("other.test", "", 1, Token)).Jobs);
+        Assert.Empty((await reopened.JobsAsync("", "running", 1, Token)).Jobs);
+        Assert.False(await reopened.EditAsync("job0", new CrawlScope(["a.test"]), Token));
     }
 
     private sealed class LimitedFetcher : ICrawlFetcher

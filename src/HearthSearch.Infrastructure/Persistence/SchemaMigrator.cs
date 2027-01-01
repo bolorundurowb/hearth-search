@@ -17,7 +17,8 @@ public static class SchemaMigrator
             id TEXT PRIMARY KEY, url TEXT NOT NULL, category TEXT NOT NULL, comment TEXT NOT NULL,
             created INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0
         )
-        """]
+        """],
+        CrawlActivitySchema.Statements
     ];
 
     public static void Migrate(string path, CancellationToken cancellationToken = default)

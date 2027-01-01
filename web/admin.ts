@@ -1,123 +1,268 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { t, date } from './locale';
-import { JsonPipe } from '@angular/common';
+import { locale, t } from './locale';
+import { FormsModule } from '@angular/forms';
+import { Subscription, timer, forkJoin, of } from 'rxjs';
+
+interface Report { id: string; category: string; created: number; url: string; comment: string; resolved: boolean }
+interface Failure { jobId: string; occurred: number; host: string; reason: string }
+interface Summary { id: string; site: string; state: string; started?: number; visits?: number; lastVisit?: number }
+interface Overview {
+  jobs: Summary[];
+  failures: Failure[];
+  sampled: string;
+  page: number;
+  more: boolean;
+  documents: number;
+  active: number;
+  ready: boolean;
+  index: { pending: number; generation: number; checkpoint: number; failures: number; rebuilding: boolean };
+}
+interface Job {
+  id: string;
+  status: number;
+  statistics: { pending: number; leased: number; failed: number; completed: number; cancelled: number };
+  definition: {
+    seeds: string[];
+    limits: { maximumPages: number; maximumDepth: number };
+    scope: { allowedHosts: string[]; includeSubdomains: boolean; excludedPaths: string[]; intervalHours?: number };
+  };
+}
+interface Progress {
+  job: Job;
+  failures: Failure[];
+  visits?: number;
+  lastVisit?: number;
+  nextVisit?: number;
+  searchable: boolean;
+}
+
+const blank = () => ({
+  seed: '', maximumPages: 100, maximumDepth: 3, intervalHours: 720, includeSubdomains: false,
+  paths: '', next: '', sample: '',
+});
+
+const guidance: Record<string, string> = {
+  BlockedByRobots: 'Blocked by robots.txt. Check the site owner’s crawling rules.',
+  BlockedByPolicy: 'Blocked by the destination or scope policy. Check the host and redirect targets.',
+  TooLarge: 'The response exceeded the configured size limit.',
+  TooManyRedirects: 'Too many redirects. Check the starting URL.',
+  RateLimited: 'The host requested a delay. The crawler respects its retry window.',
+  TransientError: 'Temporary fetch or processing failure. Check connectivity and retry limits.',
+  PermanentError: 'The page could not be fetched. Check its address and access permissions.',
+};
 
 @Component({
   selector: 'hearth-admin',
-  imports: [RouterLink, ReactiveFormsModule, JsonPipe],
-  template: `
-    <a routerLink="/">{{ t('← Search') }}</a>
-    <h1>{{ t('Administration') }}</h1>
-    <label>{{ t('Admin token') }} <input type="password" autocomplete="off" [formControl]="token" /></label>
-    <h2>{{ t('Crawl a site') }}</h2>
-    <form
-      (submit)="
-        $event.preventDefault();
-        call('/crawl', {
-          seed: seed.value,
-          maximumPages: pages.valueAsNumber,
-          maximumDepth: depth.valueAsNumber,
-        })
-      "
-    >
-      <label>{{ t('Seed URL') }} <input type="url" #seed required /></label>
-      <label>{{ t('Page limit') }} <input type="number" #pages min="1" max="100000" value="100" required /></label>
-      <label>{{ t('Depth') }} <input type="number" #depth min="0" max="20" value="3" required /></label>
-      <button class="go" [disabled]="busy()">{{ t('Start crawl') }}</button>
-    </form>
-    <label>{{ t('Job ID') }} <input [formControl]="job" /></label>
-    <div class="row">
-      <button (click)="call('/crawl/' + job.value)" [disabled]="!valid()">{{ t('Job status') }}</button>
-      <button (click)="cancel()" [disabled]="!valid()">{{ t('Cancel job') }}</button>
-    </div>
-    <h2>{{ t('Search index') }}</h2>
-    <div class="row">
-      <button (click)="call('/index/status')">{{ t('Index status') }}</button>
-      <button (click)="call('/index', { action: 'refresh' })">{{ t('Refresh') }}</button>
-      <button (click)="rebuild()">{{ t('Rebuild') }}</button>
-    </div>
-    <h2>{{ t('Result reports') }}</h2>
-    <button (click)="review()" [disabled]="busy()">{{ t('Review reports') }}</button>
-    @for (report of reports(); track report.id) {
-      <div class="entry">
-        <strong>{{ t(report.category) }} · {{ date(report.created) }}</strong>
-        <p>{{ report.url }}</p>
-        <p>{{ report.comment }}</p>
-        <div class="row">
-          @if (report.resolved) { <span>{{ t('Resolved') }}</span> }
-          @else { <button (click)="review(report.id)" [disabled]="busy()">{{ t('Resolve') }}</button> }
-          <button (click)="review(report.id,true)" [disabled]="busy()">{{ t('Delete') }}</button>
-        </div>
-      </div>
-    }
-    <pre role="status" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ output() | json }}</pre>
-  `,
+  imports: [RouterLink, FormsModule],
+  templateUrl: './admin.html',
+  styleUrl: './admin.css',
 })
-export class Admin {
-  readonly date = date;
+export class Admin implements OnDestroy {
+  private http = inject(HttpClient);
+  private read?: Subscription;
+  private write?: Subscription;
+  private polling = timer(5000, 5000).subscribe(() => {
+    if (this.dashboard() && !document.hidden && !this.busy() && !this.loading()) this.refresh();
+  });
+  readonly dashboard = signal<Overview | null>(null);
+  readonly detail = signal<Progress | null>(null);
+  readonly loading = signal(false);
+  readonly busy = signal(false);
+  readonly stale = signal(false);
+  readonly message = signal('');
+  readonly preview = signal('');
+  readonly states = ['running', 'paused', 'cancelled', 'completed'];
   readonly t = t;
-  readonly reports = signal<{ id:string; category:string; created:number; url:string; comment:string; resolved:boolean }[]>([]);
-  constructor() {
-    this.token.valueChanges.subscribe(() => this.reports.set([]));
+  readonly reports = signal<Report[]>([]);
+  readonly date = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'medium' });
+  token = '';
+  site = '';
+  state = '';
+  page = 1;
+  selected = '';
+  editing = '';
+  form = blank();
+  view = 'Overview';
+  skipped = false;
+  private applied = { site: '', state: '' };
+
+  ngOnDestroy() {
+    this.read?.unsubscribe();
+    this.write?.unsubscribe();
+    this.polling.unsubscribe();
+  }
+
+  when(value?: number | string) {
+    return value == null ? t('Unknown') : this.date.format(new Date(value));
+  }
+
+  reason(value: string) { return guidance[value] || 'Visit failed. Review the crawl policy.'; }
+
+  private get headers() { return { Authorization: 'Bearer ' + this.token }; }
+
+  disconnect() {
+    this.read?.unsubscribe();
+    this.write?.unsubscribe();
+    this.dashboard.set(null);
+    this.reports.set([]);
+    this.detail.set(null);
+    this.stale.set(false);
+    this.busy.set(false);
+    this.loading.set(false);
+    this.message.set('');
+    this.preview.set('');
+    this.selected = this.editing = this.site = this.state = this.token = '';
+    this.applied = { site: '', state: '' };
+    this.view = 'Overview';
+    this.skipped = false;
+    this.form = blank();
+    this.page = 1;
+  }
+
+  refresh() {
+    if (!this.token || this.busy()) return;
+    this.read?.unsubscribe();
+    this.loading.set(true);
+    const options = { headers: this.headers, timeout: 8000 };
+    this.read = forkJoin({
+      dashboard: this.http.get<Overview>('/api/crawl', { ...options, params: { ...this.applied, page: this.page } }),
+      detail: this.selected
+        ? this.http.get<Progress>('/api/crawl/' + this.selected + '/progress', options)
+        : of(null),
+    }).subscribe({
+      next: ({ dashboard, detail }) => {
+        if (!this.dashboard()) this.message.set('');
+        this.dashboard.set(dashboard);
+        this.detail.set(detail);
+        this.stale.set(false);
+        this.loading.set(false);
+      },
+      error: error => {
+        if (error.status === 401) {
+          this.disconnect();
+          this.message.set('Access denied. Check the admin token.');
+        } else {
+          this.loading.set(false);
+          this.stale.set(true);
+          if (error.status === 400) this.message.set('Enter a host name without a scheme, port or path.');
+        }
+      },
+    });
+  }
+
+  show(view: string) {
+    this.view = view;
+    if (view !== 'Reports') this.reports.set([]);
+    if (view === 'Overview') {
+      this.applied = { site: '', state: '' };
+      this.page = 1;
+      this.refresh();
+    }
+    this.message.set('');
+    this.preview.set('');
+    if (view !== 'Job details') {
+      this.selected = '';
+      this.detail.set(null);
+    }
+    if (view === 'Add site') {
+      this.editing = '';
+      this.form = blank();
+    }
+  }
+
+  jobs(page = 1) {
+    this.page = page;
+    this.applied = { site: this.site.trim(), state: this.state };
+    this.show('Crawl jobs');
+    this.refresh();
+  }
+
+  open(id: string) {
+    this.detail.set(null);
+    this.selected = id;
+    this.show('Job details');
+    this.refresh();
+  }
+
+  edit(job: Job) {
+    const { seeds, limits, scope } = job.definition;
+    this.editing = job.id;
+    this.form = { ...blank(), ...limits, seed: seeds[0], includeSubdomains: scope.includeSubdomains,
+      intervalHours: scope.intervalHours ?? 720, paths: scope.excludedPaths.join('\n') };
+    this.show('Edit schedule');
+  }
+
+  submit(check = false) {
+    const { paths, sample, next, ...values } = this.form;
+    const body = { ...values, sample, exclusions: paths.split('\n').map(p => p.trim()).filter(Boolean),
+      nextVisit: next ? new Date(next).toISOString() : null };
+    this.preview.set('');
+    if (check) {
+      this.send<{ matches: boolean }>('POST', '/crawl/preview', body, r =>
+        this.preview.set(r.matches ? 'In scope. Destination and robots checks still apply.' : 'Excluded or outside the site scope.'));
+    } else if (this.editing) {
+      this.send('PUT', '/crawl/' + this.editing + '/schedule', body, () => {
+        this.open(this.editing);
+        this.message.set('Schedule updated.');
+      });
+    } else {
+      this.send<Job>('POST', '/crawl', body, (job, status) => {
+        this.open(job.id);
+        if (status === 200) this.message.set('This URL already belongs to an active job. Your new settings were not applied.');
+      });
+    }
+  }
+
+  action(name: string) {
+    if (!confirm(t(name) + ' ' + t('this crawl for') + ' ' + this.detail()?.job.definition.seeds[0] + '?')) return;
+    this.send('POST', '/crawl/' + this.selected + '/' + name.toLowerCase(), {}, () => this.refresh());
   }
 
   review(id?: string, remove = false) {
     if (remove && !confirm(t('Delete this report?'))) return;
-    const token = this.token.value;
-    const path = '/api/reports' + (id ? '/' + id + (remove ? '' : '/resolve') : '');
-    this.busy.set(true);
-    this.http.request<ReturnType<typeof this.reports>>(id ? remove ? 'DELETE' : 'POST' : 'GET', path,
-      { headers: { Authorization: 'Bearer ' + token } }).subscribe({
-        next: items => {
-          this.busy.set(false);
-          if (token !== this.token.value) return;
-          if (id) this.review();
-          else {
-            this.reports.set(items);
-            this.output.set(t(items.length ? 'Reports loaded' : 'No reports'));
-          }
-        },
-        error: () => {
-          this.busy.set(false);
-          this.reports.set([]);
-          this.output.set(t('Could not review reports. Check the token.'));
-        },
+    if (id) {
+      this.send(remove ? 'DELETE' : 'POST', '/reports/' + id + (remove ? '' : '/resolve'), {}, () => this.review());
+    } else {
+      this.show('Reports');
+      this.send<Report[]>('GET', '/reports', {}, reports => {
+        this.reports.set(reports);
+        if (!reports.length) this.message.set('No reports');
       });
+    }
   }
-  private http = inject(HttpClient);
-  token = new FormControl('', { nonNullable: true });
-  job = new FormControl('', { nonNullable: true });
-  output = signal<unknown>(t('Ready'));
-  busy = signal(false);
-  valid() {
-    return /^[a-zA-Z0-9_-]+$/.test(this.job.value);
+
+  index(action: string) {
+    if (action === 'rebuild' && !confirm(t('Rebuild the entire index?'))) return;
+    this.send('POST', '/index', { action }, () => {
+      this.message.set('Request accepted. Check index progress below.');
+      this.refresh();
+    });
   }
-  cancel() {
-    if (confirm(t('Cancel this crawl?'))) this.call('/crawl/' + this.job.value + '/cancel', {});
-  }
-  rebuild() {
-    if (confirm(t('Rebuild the entire index?'))) this.call('/index', { action: 'rebuild' });
-  }
-  call(path: string, body?: object) {
+
+  private send<T>(method: string, path: string, body: object, done: (response: T, status: number) => void) {
     if (this.busy()) return;
+    this.read?.unsubscribe();
+    this.loading.set(false);
     this.busy.set(true);
-    this.http
-      .request<{ id?: string }>(body ? 'POST' : 'GET', '/api' + path, {
-        body,
-        headers: { Authorization: 'Bearer ' + this.token.value },
-      })
+    this.message.set('');
+    this.write = this.http.request<T>(method, '/api' + path, { body: method === 'GET' ? undefined : body, headers: this.headers, timeout: 15000, observe: 'response' })
       .subscribe({
-        next: (r) => {
-          if (r?.id) this.job.setValue(r.id);
-          this.output.set(r || t('Accepted. Check status for progress.'));
+        next: response => { this.busy.set(false); done(response.body as T, response.status); },
+        error: error => {
           this.busy.set(false);
-        },
-        error: (e) => {
-          this.output.set(t('Request failed') + ' (' + e.status + '). ' + t('Check the token and input.'));
-          this.busy.set(false);
+          if (error.status === 401) {
+            this.disconnect();
+            this.message.set('Access denied. Check the admin token.');
+          } else if (error.status === 409) {
+            this.message.set('The state changed. Check the latest status before trying again.');
+            this.refresh();
+          } else {
+            this.message.set(error.status === 400
+              ? 'Check the URL, destination policy, limits and paths. The seed must remain in scope.'
+              : 'Request unavailable. Check the latest job status before retrying.');
+          }
         },
       });
   }

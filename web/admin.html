@@ -1,0 +1,226 @@
+<div class="top">
+  <a routerLink="/"><img src="/icon.png" alt="" /> Hearth<span>Search</span></a>
+  @if (dashboard()) { <button (click)="disconnect()">{{ t('Disconnect') }}</button> }
+</div>
+<h1>{{ t('Administration') }}</h1>
+@if (message()) { <p role="status" class="notice-box">{{ t(message()) }}</p> }
+@if (stale()) {
+  <div class="notice-box" role="alert">
+    {{ t(dashboard() ? 'Stale data. The last refresh failed.' : 'Service unavailable. Check the instance and try again.') }}
+    <button (click)="refresh()" [disabled]="loading()">{{ t('Retry') }}</button>
+  </div>
+}
+@if (dashboard(); as data) {
+  <nav aria-label="{{ t('Administration') }}">
+    @for (tab of ['Overview','Crawl jobs','Search index']; track tab) {
+      <button [attr.aria-current]="view === tab ? 'page' : null" [disabled]="busy()"
+        (click)="tab === 'Crawl jobs' ? jobs() : show(tab)">{{ t(tab) }}</button>
+    }
+    <button (click)="review()" [attr.aria-current]="view === 'Reports' ? 'page' : null" [disabled]="busy()">{{ t('Review reports') }}</button>
+    <button class="go" (click)="show('Add site')" [disabled]="busy()">{{ t('+ Add site') }}</button>
+  </nav>
+  <div class="line">
+    <small>{{ t('Updated') }} {{ when(data.sampled) }} · {{ t('Every 5 seconds') }}</small>
+    <button (click)="refresh()" [disabled]="loading() || busy()">{{ t('Refresh now') }}</button>
+  </div>
+  @if (view === 'Overview') {
+    <div class="tiles">
+      <div><small>{{ t('Readiness') }}</small><strong>{{ t(data.ready == null ? 'Unknown' : data.ready ? 'Ready' : 'Not ready') }}</strong></div>
+      <div><small>{{ t('Searchable pages') }}</small><strong>{{ data.documents ?? t('Unknown') }}</strong></div>
+      <button (click)="show('Search index')"><small>{{ t('Index changes pending ↗') }}</small><strong>{{ data.index.pending ?? t('Unknown') }}</strong></button>
+      <button (click)="site = ''; state = 'running'; jobs()"><small>{{ t('Active jobs ↗') }}</small><strong>{{ data.active ?? t('Unknown') }}</strong></button>
+    </div>
+    @if (data.documents === 0 && !skipped) {
+      <section class="intro">
+        <small>{{ t('FIRST CRAWL') }}</small>
+        @if (data.jobs.length) {
+          <h2>{{ t('Follow your first crawl') }}</h2>
+          <p>{{ t('Open the existing job to check visits, resolve blocks and see when a page becomes searchable.') }}</p>
+          <button class="go" (click)="open(data.jobs[0].id)">{{ t('Resume setup') }}</button>
+        } @else {
+          <h2>{{ t('Make your first page searchable') }}</h2>
+          <p>{{ t('Choose a site you have permission to crawl. Start with a small page limit and review the first visit before expanding.') }}</p>
+          <button class="go" (click)="show('Add site')" [disabled]="!data.ready">{{ t('Set up first crawl') }}</button>
+        }
+        <button (click)="skipped = true">{{ t('Skip setup') }}</button>
+      </section>
+    } @else if (data.documents === 0) {
+      <button (click)="skipped = false">{{ t('Resume setup') }}</button>
+    }
+    <section>
+      <div class="line"><h2>{{ t('Recent jobs') }}</h2><button (click)="site = state = ''; jobs()">{{ t('All jobs →') }}</button></div>
+      @for (job of data.jobs.slice(0, 4); track job.id) {
+        <button class="item" (click)="open(job.id)">
+          <span>{{ job.site }}<small>{{ t('Started') }} {{ when(job.started) }}</small></span>
+          <span class="badge">{{ t(job.state) }}</span>
+        </button>
+      } @empty { <p>{{ t('No crawls yet.') }}</p> }
+    </section>
+    <section>
+      <h2>{{ t('Recent failures') }}</h2>
+      @for (failure of data.failures; track $index) {
+        <button class="item" (click)="open(failure.jobId)">
+          <span>{{ failure.host }}<small>{{ t(reason(failure.reason)) }}</small></span>
+          <small>{{ when(failure.occurred) }}</small>
+        </button>
+      } @empty { <p>{{ t('No recorded failures.') }}</p> }
+    </section>
+  }
+  @if (view === 'Crawl jobs') {
+    <section>
+      <h2>{{ t('Crawl jobs') }}</h2>
+      <form class="filters" (ngSubmit)="jobs()">
+        <label>{{ t('Site host') }}<input name="site" placeholder="example.org" maxlength="253" [(ngModel)]="site" /></label>
+        <label>{{ t('State') }}<select name="state" [(ngModel)]="state"><option value="">{{ t('All states') }}</option>
+          @for (s of states; track s) { <option [value]="s">{{ t(s) }}</option> }
+        </select></label>
+        <button class="go">{{ t('Filter') }}</button>
+      </form>
+      @for (job of data.jobs; track job.id) {
+        <button class="item" (click)="open(job.id)">
+          <span>{{ job.site }}<small>{{ t('Started') }} {{ when(job.started) }}</small></span>
+          <span>{{ job.visits ?? t('Unknown') }} {{ t('successful visits') }}</span>
+          <span class="badge">{{ t(job.state) }}</span>
+        </button>
+      } @empty { <p>{{ t('No matching jobs. Check the host and state filters.') }}</p> }
+      <div class="line">
+        <button (click)="jobs(data.page-1)" [disabled]="data.page === 1">{{ t('← Previous') }}</button>
+        {{ t('Page') }} {{ data.page }}
+        <button (click)="jobs(data.page+1)" [disabled]="!data.more">{{ t('Next →') }}</button>
+      </div>
+    </section>
+  }
+  @if (view === 'Job details') {
+    <button (click)="jobs(page)">{{ t('← Crawl jobs') }}</button>
+    @if (detail(); as d) {
+      @let job = d.job;
+      @let counts = job.statistics;
+      <section>
+        <div class="line"><h2>{{ job.definition.seeds[0] }}</h2><span class="badge">{{ t(states[job.status]) }}</span></div>
+        <small>{{ t('Job') }} {{ job.id }}</small>
+        <p class="progress" aria-live="polite">
+          @if (d.searchable) {
+            {{ t('First page searchable.') }} <a routerLink="/" [queryParams]="{q:'site:' + job.definition.scope.allowedHosts[0]}">{{ t('View results →') }}</a>
+          } @else if (d.visits == null) { {{ t('This job started before visit tracking. Its earlier visits are unknown.') }}
+          } @else if (d.visits) { {{ t('Page saved. Waiting for the search index.') }} }
+          @else if (job.status === 2 || job.status === 3) { {{ t('This job ended before a searchable page was confirmed.') }} }
+          @else if (job.status === 1) { {{ t('Paused. Resume to continue.') }} }
+          @else if (d.failures.length) { {{ t('Visit unsuccessful. Check the failure details below.') }} }
+          @else { {{ t('Waiting for the first successful visit.') }} }
+        </p>
+        <div class="tiles">
+          <div><small>{{ t('Successful visits') }}</small><strong>{{ d.visits ?? t('Unknown') }}</strong></div>
+          <div><small>{{ t('Queued') }}</small><strong>{{ counts.pending }}</strong></div>
+          <div><small>{{ t('In progress') }}</small><strong>{{ counts.leased }}</strong></div>
+          <div><small>{{ t('Failed URLs') }}</small><strong>{{ counts.failed }}</strong></div>
+        </div>
+        <p>{{ t('Completed URLs') }} {{ counts.completed }} · {{ t('Cancelled or excluded') }} {{ counts.cancelled }}</p>
+        <small>{{ t('Queued URLs include scheduled refreshes. A successful visit can return to the queue.') }}</small>
+        <div class="buttons">
+          @if (job.status < 2) {
+            <button (click)="action(job.status === 0 ? 'Pause' : 'Resume')" [disabled]="busy()">{{ t(job.status === 0 ? 'Pause' : 'Resume') }}</button>
+            <button class="danger" (click)="action('Cancel')" [disabled]="busy()">{{ t('Cancel') }}</button>
+          }
+        </div>
+      </section>
+      <section>
+        <div class="line"><h2>{{ t('Site schedule') }}</h2>
+          @if (job.status < 2 && job.definition.seeds.length === 1) {
+            <button (click)="edit(job)" [disabled]="busy()">{{ t('Edit schedule') }}</button>
+          }
+        </div>
+        <dl>
+          <dt>{{ t('Last success') }}</dt><dd>{{ d.visits === 0 ? t('None') : when(d.lastVisit) }}</dd>
+          <dt>{{ t('Next due') }}</dt><dd>{{ d.nextVisit == null ? t('None') : when(d.nextVisit) }} {{ t(job.status === 1 ? '(paused)' : '') }}</dd>
+          <dt>{{ t('Repeat') }}</dt><dd>{{ job.definition.scope.intervalHours ? t('Every') + ' ' + job.definition.scope.intervalHours + ' ' + t('hours') : t('Instance default') }}</dd>
+          <dt>{{ t('Scope') }}</dt><dd>{{ t(job.definition.scope.includeSubdomains ? 'Host and subdomains' : 'Seed host') }}</dd>
+          <dt>{{ t('Limits') }}</dt><dd>{{ job.definition.limits.maximumPages }} {{ t('pages') }} · {{ t('Depth') }} {{ job.definition.limits.maximumDepth }}</dd>
+          <dt>{{ t('Excluded paths') }}</dt><dd>{{ job.definition.scope.excludedPaths.join(', ') || t('None') }}</dd>
+        </dl>
+      </section>
+      <section>
+        <h2>{{ t('Failure details') }}</h2>
+        @for (f of d.failures; track $index) {
+          <p>{{ t(reason(f.reason)) }}<small>{{ f.host }} · {{ when(f.occurred) }}</small></p>
+        } @empty { <p>{{ t('No recorded failures.') }}</p> }
+      </section>
+    } @else { <p>{{ t('Loading job details…') }}</p> }
+  }
+  @if (view === 'Add site' || view === 'Edit schedule') {
+    <section>
+      <h2>{{ t(view) }}</h2>
+      <p>{{ t('Only crawl sites you are authorised to index. Robots rules and host limits always apply.') }}</p>
+      <form (ngSubmit)="submit()" ngNativeValidate (input)="preview.set('')">
+        <label>{{ t('Seed URL') }}<input type="url" name="seed" required maxlength="2048" placeholder="https://example.org/" [readonly]="!!editing" [(ngModel)]="form.seed" /></label>
+        <div class="pair">
+          <label>{{ t('Page limit') }}<input type="number" name="pages" required min="1" max="100000" [readonly]="!!editing" [(ngModel)]="form.maximumPages" /></label>
+          <label>{{ t('Depth') }}<input type="number" name="depth" required min="0" max="20" [readonly]="!!editing" [(ngModel)]="form.maximumDepth" /></label>
+        </div>
+        <small>{{ t('Depth 0 visits the seed only. The page limit includes failed URLs.') }}</small>
+        <div class="pair">
+          <label>{{ t('Repeat every (hours)') }}<input type="number" name="interval" min="1" max="8760" required [(ngModel)]="form.intervalHours" /></label>
+          <label>{{ t('Next visit (local time)') }}<input type="datetime-local" name="next" [(ngModel)]="form.next" /></label>
+        </div>
+        <small>{{ t(editing ? 'Leave blank to keep current due times. A new time applies to queued pages outside retry backoff.' : 'Leave blank to start immediately.') }}</small>
+        <label>{{ t('Scope') }}<select name="scope" [(ngModel)]="form.includeSubdomains">
+          <option [ngValue]="false">{{ t('Seed host only') }}</option><option [ngValue]="true">{{ t('Host and subdomains') }}</option>
+        </select></label>
+        <label>{{ t('Exclude path prefixes') }}<textarea name="paths" rows="3" placeholder="/private/&#10;/account/" [(ngModel)]="form.paths"></textarea></label>
+        <small>{{ t('One case-sensitive prefix per line, starting with /. Up to 32 prefixes. Keep the seed in scope.') }}</small>
+        <div class="filters">
+          <label>{{ t('Test URL') }}<input name="sample" placeholder="https://example.org/private/" [(ngModel)]="form.sample" /></label>
+          <button type="button" (click)="submit(true)" [disabled]="busy() || !form.sample">{{ t('Preview match') }}</button>
+        </div>
+        <p aria-live="polite">{{ t(preview()) }}</p>
+        <div class="buttons">
+          <button class="go" [disabled]="busy()">{{ t(editing ? 'Save schedule' : 'Start crawl') }}</button>
+          <button type="button" [disabled]="busy()" (click)="editing ? open(editing) : show('Overview')">{{ t('Cancel') }}</button>
+        </div>
+      </form>
+    </section>
+  }
+  @if (view === 'Reports') {
+    <section>
+      <h2>{{ t('Result reports') }}</h2>
+      @for (report of reports(); track report.id) {
+        <div class="entry">
+          <strong>{{ t(report.category) }} · {{ when(report.created) }}</strong>
+          <p>{{ report.url }}</p>
+          <p>{{ report.comment }}</p>
+          <div class="buttons">
+            @if (report.resolved) { <span>{{ t('Resolved') }}</span> }
+            @else { <button (click)="review(report.id)" [disabled]="busy()">{{ t('Resolve') }}</button> }
+            <button (click)="review(report.id, true)" [disabled]="busy()">{{ t('Delete') }}</button>
+          </div>
+        </div>
+      }
+    </section>
+  }
+  @if (view === 'Search index') {
+    <section>
+      <h2>{{ t('Search index') }}</h2>
+      <p>{{ t(data.index.rebuilding ? 'Rebuilding the index' : 'No rebuild in progress') }}</p>
+      <dl>
+        <dt>{{ t('Searchable pages') }}</dt><dd>{{ data.documents }}</dd>
+        <dt>{{ t('Pending changes') }}</dt><dd>{{ data.index.pending }}</dd>
+        <dt>{{ t('Generation') }}</dt><dd>{{ data.index.generation }}</dd>
+        <dt>{{ t('Checkpoint') }}</dt><dd>{{ data.index.checkpoint }}</dd>
+        <dt>{{ t('Index failures') }}</dt><dd>{{ data.index.failures }}</dd>
+      </dl>
+      <div class="buttons">
+        <button class="go" (click)="index('refresh')" [disabled]="busy()">{{ t('Refresh index') }}</button>
+        <button (click)="index('rebuild')" [disabled]="busy() || data.index.rebuilding">{{ t('Rebuild') }}</button>
+      </div>
+    </section>
+  }
+} @else {
+  <section class="login">
+    <h2>{{ t('Connect to this instance') }}</h2>
+    <p>{{ t('Set') }} <code>Browser__AdminToken</code> {{ t('to a random secret of at least 32 characters outside version control. Restart the service and connect over HTTPS.') }}</p>
+    <form (ngSubmit)="refresh()" ngNativeValidate>
+      <label>{{ t('Admin token') }}<input type="password" autocomplete="off" name="token" required [(ngModel)]="token" /></label>
+      <small>{{ t('The token stays in memory until you disconnect or leave this page.') }}</small>
+      <button class="go" [disabled]="loading()">{{ t('Connect') }}</button>
+    </form>
+  </section>
+}

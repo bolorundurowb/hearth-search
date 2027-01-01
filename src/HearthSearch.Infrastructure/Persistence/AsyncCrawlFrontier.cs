@@ -22,6 +22,15 @@ public sealed class AsyncCrawlFrontier : ICrawlFrontier, IAsyncDisposable
         worker = new DatabaseWorkerQueue(1, database.QueueCapacity);
     }
 
+    public Task<JobPage> JobsAsync(string site, string state, int page, CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.Jobs(site, state, page, token), token);
+
+    public Task<JobProgress?> ProgressAsync(string id, CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.Progress(id, token), token);
+
+    public Task<bool> EditAsync(string id, CrawlScope scope, CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.Edit(id, scope, token), token);
+
     public Task<FetchRequest> PrepareAsync(CrawlLease lease, CancellationToken token) =>
         worker.ExecuteAsync(() => storage.Prepare(lease, token), token);
 
@@ -92,6 +101,10 @@ public sealed class AsyncCrawlFrontier : ICrawlFrontier, IAsyncDisposable
 
     public Task<bool> CompleteAsync(CrawlLease lease, CancellationToken cancellationToken) =>
         worker.ExecuteAsync(() => storage.Complete(lease, cancellationToken), cancellationToken);
+
+    public Task<LeaseFailureResult> FailAsync(CrawlLease lease, bool retryable, TimeSpan? retryAfter,
+        FetchOutcome reason, CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.Fail(lease, retryable, retryAfter, token, reason), token);
 
     public Task<LeaseFailureResult> FailAsync(
         CrawlLease lease, bool retryable, TimeSpan? retryAfter, CancellationToken cancellationToken) =>

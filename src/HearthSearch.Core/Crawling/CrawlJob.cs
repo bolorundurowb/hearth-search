@@ -14,10 +14,16 @@ public enum CrawlJobStatus
 public sealed record CrawlScope(
     IReadOnlyList<string> AllowedHosts, bool IncludeSubdomains = false, bool AllowExternal = false)
 {
+    public DateTimeOffset? FirstVisit { get; init; }
+    public int? IntervalHours { get; init; }
+    public string[] ExcludedPaths { get; init; } = [];
+
     public static CrawlScope SeedHosts { get; } = new([]);
 
     public bool Allows(Uri url)
     {
+        if (ExcludedPaths.Any(prefix => url.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal)))
+            return false;
         if (AllowExternal)
         {
             return true;

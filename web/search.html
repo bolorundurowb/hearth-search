@@ -338,9 +338,7 @@
   <button (click)="settings.close(); appearance.showModal()">{{ t('Appearance') }}</button>
   <button (click)="settings.close(); sources.showModal()">{{ t('Search source') }}</button>
   <button (click)="settings.close(); privacy.showModal()">{{ t('Privacy') }}</button>
-  @if (config()?.administration) {
-    <button routerLink="/admin" (click)="settings.close()">{{ t('Administration') }}</button>
-  }
+  <button routerLink="/admin" (click)="settings.close()">{{ t('Administration') }}</button>
   <label><input type="checkbox" [formControl]="safe" /> {{ t('SafeSearch') }}</label>
 </dialog>
 <dialog #appearance aria-label="{{ t('Appearance') }}">

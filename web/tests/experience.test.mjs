@@ -185,6 +185,7 @@ test('preferences, filters, saved items, recent searches, shortcuts and reports'
   await page.getByText('Report sent').waitFor();
   await page.goto(address + '/#/admin');
   await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
   await click(page, 'Review reports');
   await button(page, 'Resolve').waitFor();
   await capture(page, 'moderation');

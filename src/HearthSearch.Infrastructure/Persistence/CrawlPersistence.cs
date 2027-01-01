@@ -25,21 +25,29 @@ internal sealed partial class CrawlFrontierStorage
         {
             long now = Now;
             LockJob(connection, lease.JobId);
+            var definition = ReadJob(connection, lease.JobId, countEntries: false)!.Definition;
+            var interval = definition.Scope.IntervalHours is int hours ? TimeSpan.FromHours(hours) : options.RefreshInterval;
             if (!UpdateLease(connection, lease, """
                 status = 'pending', lease_token = NULL, lease_expires_at = NULL, attempt_count = 0, due_at = $due
-                """, ("$due", now + (long)options.RefreshInterval.TotalMilliseconds)))
+                """, ("$due", now + (long)interval.TotalMilliseconds)))
                 return false;
 
+            DatabaseConnection.Execute(connection, """
+                UPDATE crawl_activity SET visits = visits + 1, last_visit = $now WHERE job_id = $job
+                """, ("$now", now), ("$job", lease.JobId));
             if (page is null)
             {
                 if (result.Outcome != FetchOutcome.NotModified || Change(connection,
                     "UPDATE documents SET fetched_at = $now WHERE canonical_url = $url",
                     ("$now", now), ("$url", lease.Url.AbsoluteUri)) != 1)
                     throw new InvalidOperationException("Missing document for conditional response.");
+                Change(connection, """
+                    UPDATE crawl_activity SET first_document = (SELECT id FROM documents WHERE canonical_url = $url)
+                    WHERE job_id = $job AND first_document IS NULL
+                    """, ("$url", lease.Url.AbsoluteUri), ("$job", lease.JobId));
                 return true;
             }
 
-            var definition = ReadJob(connection, lease.JobId, countEntries: false)!.Definition;
             var url = page.CanonicalUrl == result.FinalUrl && definition.Scope.Allows(page.CanonicalUrl)
                 ? page.CanonicalUrl : lease.Url;
             string id = Guid.NewGuid().ToString("N");
@@ -65,6 +73,8 @@ internal sealed partial class CrawlFrontierStorage
                     page.Title, page.Text, page.ContentHash, version + 1, now, now), token);
             Change(connection, "UPDATE documents SET metadata = $data, fetched_at = $now WHERE id = $id",
                 ("$data", details), ("$now", now), ("$id", id));
+            Change(connection, "UPDATE crawl_activity SET first_document = $id WHERE job_id = $job AND first_document IS NULL",
+                ("$id", id), ("$job", lease.JobId));
             Change(connection, "DELETE FROM links WHERE source_document_id = $id", ("$id", id));
             Change(connection, "DELETE FROM media WHERE document_id = $id", ("$id", id));
             foreach (var link in page.Links.Where(IsSupported).Distinct())
