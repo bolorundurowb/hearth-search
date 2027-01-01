@@ -127,6 +127,9 @@ public sealed class AuthorityStorage(DatabaseOptions options, TimeProvider? cloc
                 }
             }
 
+            // Only the newest generation is read. Older ones would grow by one row per document each run.
+            DatabaseConnection.Execute(connection,
+                "DELETE FROM search_authority WHERE generation < $generation", ("$generation", nextGeneration));
             return new AuthorityPublication(nextGeneration, scores.Count, reindexed);
         }, cancellationToken), cancellationToken);
 

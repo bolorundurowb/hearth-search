@@ -101,7 +101,7 @@ Results on Windows x64, .NET 10.0.16 and 20 logical processors, with 10,000 synt
 
 On 1 January 2027 the combined domain, language and UTC date benchmark measured 1.069 ms p50, 8.277 ms p95 and 9.608 ms p99 on Windows x64 with .NET 10.0.16 and 20 logical processors. This additional row uses 500 uncached requests on 10,000 synthetic documents. All positive fixture timestamps fall on the selected day.
 
-These figures do not include HTTP, crawling or concurrent load. [Issue 28](https://github.com/bolorundurowb/hearth-search/issues/28) covers the full workload.
+These figures do not include HTTP, crawling or concurrent load. The [mixed workload](mixed-workload.md) measures searches over HTTP during a crawl.
 
 ## Known limitations
 

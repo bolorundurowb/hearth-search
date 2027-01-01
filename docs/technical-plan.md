@@ -104,11 +104,11 @@ flowchart LR
 
 ## 3. Turso persistence
 
-Use embedded Turso Database as the authoritative data store, with the official `Turso.Data.Sqlite.Provider` version 0.8.3 and its pinned managed and native dependencies. The [Phase 0 feasibility experiment](phase-0/turso-feasibility.md) verified concurrent reads and overlapping MVCC writes on Windows x64, atomic document/outbox writes, rollback, idempotent replay and conflict recovery. Linux amd64 and arm64 require runtime validation before release.
+Use embedded Turso Database as the authoritative data store, with the official `Turso.Data.Sqlite.Provider` version 0.8.3 and its pinned managed and native dependencies. The [Phase 0 feasibility experiment](phase-0/turso-feasibility.md) verified concurrent reads and overlapping MVCC writes on Windows x64, atomic document/outbox writes, rollback, idempotent replay and conflict recovery. The [mixed workload benchmark](features/mixed-workload.md) exercises the provider on Linux amd64. Linux arm64 requires runtime validation before release.
 
 The embedded provider executes database calls synchronously. This is an accepted architectural trade-off. Keep the crawler, API and indexer asynchronous by submitting database work to independently bounded read and write queues serviced by dedicated database threads. Await queue admission and completion at the calling layer. Avoid executing blocking database work on request or general thread-pool threads. Start with four write workers and two read workers based on the experiment; measure and tune under the full application workload.
 
-The [transactional persistence feature](features/transactional-persistence.md) implements bounded document read and write workers, atomic batches, conflict retries and repeatable fixture imports. Benchmarking shows significant full-schema writer contention and informs subsequent tuning.
+The [transactional persistence feature](features/transactional-persistence.md) implements bounded document read and write workers, atomic batches, conflict retries and repeatable fixture imports. The writer contention seen in early benchmarks came mainly from `AUTOINCREMENT` on `index_changes`, which migration 3 removes.
 
 Each database work item owns its connection and transaction on its worker thread. Enable MVCC, use explicit `BEGIN CONCURRENT` for writes, and open a fresh non-pooled connection for each conflict retry. Retry the entire idempotent transaction with bounded backoff and jitter. Apply backpressure through both item and byte limits. Cancel queued work before execution and check cancellation between bounded operations and retry attempts. A running native call cannot be reliably interrupted, so keep operations small, allow active transactions to finish or roll back safely, and avoid acknowledging accepted work before a durable commit. Shut down by stopping admission, draining bounded work within the deadline and recovering outstanding durable work at restart.
 
@@ -116,7 +116,7 @@ Each database work item owns its connection and transaction on its worker thread
 
 - Demonstrate independent concurrent readers and overlapping MVCC writers with bounded concurrency, parameter binding and transaction/rollback integrity (verified in Phase 0).
 - Validate pre-execution cancellation and document native in-flight cancellation limits (verified in Phase 0). Implement bounded queues, dedicated workers and asynchronous caller-facing completion in Phase 1.
-- Use stable keys and document versions, test conflict retries, uniqueness, atomic page-plus-outbox writes and lost-acknowledgement recovery (committed replay verified in Phase 0; actual crash injection remains required).
+- Use stable keys and document versions, test conflict retries, uniqueness, atomic page-plus-outbox writes and lost-acknowledgement recovery (committed replay verified in Phase 0; RecoveryTests and IndexWorkerTests now stop real processes at these points).
 - Measure p50/p95/p99 latency, throughput, memory and errors under realistic batches. Repeat on deployment platforms and during mixed application workloads.
 
 ### Logical schema
@@ -190,7 +190,7 @@ Build a standalone Angular single-page application using TypeScript, the Angular
 
 Use the pinned versions in the [frontend guide](features/web-frontend.md). Commit the npm lockfile, use reproducible builds and audit frontend dependencies and redistributed assets. Serve the compiled browser assets from ASP.NET Core with same-origin API requests and client-route fallback that preserves API and health endpoint handling. Node.js is required for development and build stages only. See the [frontend feature plan](features/web-frontend.md), [approved offline prototype](design/hearth-search.html) and [interface design prompt](frontend-design-prompt.md).
 
-Preserve existing search response fields and route compatibility. See the [current request contracts](features/search-api.md).
+Keep published search response fields and routes stable. See the [current request contracts](features/search-api.md).
 
 | Method | Route | Purpose |
 |---|---|---|
@@ -205,7 +205,7 @@ Preserve existing search response fields and route compatibility. See the [curre
 | GET | /health/live | Process status |
 | GET | /health/ready | Search readiness and dependency health |
 
-Protect administrative operations, enforce input and job limits, and sanitise extracted content and highlighted snippets. Stream progress through polling initially; add SSE only if needed. Use a compatibility adapter for legacy routes and response shapes where required.
+Protect administrative operations, enforce input and job limits, and sanitise extracted content and highlighted snippets. Stream progress through polling initially; add SSE only if needed. GhostSearch routes and response shapes are not supported.
 
 ## 9. Initial operating settings
 
@@ -320,15 +320,15 @@ Phase 8b covers the [search experience](features/web-frontend.md#search-preferen
 | 6 | Benchmark, tune, test recovery and document configuration. | 2–3 days |
 | 7 | Package Docker image, build CI and dual-registry release workflows, test both architectures and perform release dry run. | 1–2 days |
 
-**Estimate:** 12–20 working days for one experienced developer, conditional on Turso client availability and legacy source complexity.
+**Estimate:** 12–20 working days for one experienced developer, conditional on Turso client availability.
 
-## 12. Data migration and rollout
+## 12. Rollout
 
-1. Stop or snapshot legacy writes and back up search.db, including committed WAL data using a consistent database snapshot.
-2. Inspect schema and map document, links, media, crawl state and optional history. Import to a new Turso database using idempotent batches.
-3. Verify counts, canonical URLs, referential integrity, sample bodies and metadata. Rebuild Lucene from imported documents rather than migrating derived term postings.
-4. Run old and new applications against the same fixed corpus; compare query operators, media, result shapes and relevance.
-5. Switch the frontend after parity and benchmarks pass. Keep the original database and deployment available for rollback. If reverting after new writes, export any accepted post-cutover changes for reconciliation.
+Hearth Search starts with an empty database and fills it by crawling. Importing GhostSearch data is out of scope.
+
+1. Back up the database before each upgrade. Schema migrations run at start-up.
+2. Check readiness and index status after the upgrade. Rebuild the Lucene index from the database when required.
+3. To roll back, restore the backup together with the previous application version.
 
 ## 13. Performance verification
 
@@ -371,7 +371,7 @@ Preserve all required third-party notices, provide corresponding source for dist
 | Dual storage consistency | Transactional outbox, durable acknowledgement, version-aware replay and rebuild testing |
 | Blocking database I/O | Dedicated bounded workers, small batched transactions, stored display fields and local search path |
 | Live provider availability | Optional isolated provider with timeout and local fallback |
-| Relevance changes during migration | Fixed corpus, compatibility fixtures and labelled query evaluation |
+| Relevance regressions | Fixed corpus and labelled query evaluation |
 | Unknown repository licence or schema | Review source and permissions before copying or distributing existing assets or code |
 
 ## 15. Definition of done
@@ -382,7 +382,6 @@ Preserve all required third-party notices, provide corresponding source for dist
 - [ ] Search continues while crawling, indexing and rebuilding.
 - [ ] Web, image, video and supported query operators validated.
 - [ ] Live provider supported or its remaining availability limitation documented.
-- [ ] Source-to-target migration can run repeatedly without duplicate records.
 - [ ] Performance targets tested and reported.
 - [ ] Deployment, configuration, backup and recovery documented.
 - [ ] Docker image and Compose deployment verified with persistent volumes.

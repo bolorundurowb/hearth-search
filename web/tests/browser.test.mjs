@@ -1,0 +1,413 @@
+// Runs the built API and interface in an installed Chromium browser against a local test site.
+// Build the web client and the Release API first. HEARTH_TEST_BROWSER selects another channel, such as msedge.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+
+const token = 'browser-test-token-0123456789abcdef';
+const guides = 12;
+const api = join(import.meta.dirname, '../../src/HearthSearch.Api');
+const data = mkdtempSync(join(tmpdir(), 'hearth-browser-'));
+const logs = [];
+let site, server, browser, address, seed;
+
+const guideLinks = Array.from({ length: guides }, (_, i) => `<a href="/guide-${i}">${i}</a>`).join('');
+const pages = {
+  '/': ['Stove index', `<p>Start here.</p>${guideLinks}<a href="/gallery">Gallery</a><a href="/manual.pdf">Manual</a>`],
+  '/gallery': [
+    'Gallery',
+    `<p>Pictures of kilns.</p><img src="/clay.png" alt="Clay kiln at dusk" width="40" height="30">
+    <video src="/firing.mp4" title="Firing the kiln"></video>`,
+  ],
+  '/manual.pdf': ['Service manual', '<p>Chimney sweeping for every bread oven.</p>'],
+};
+for (let i = 0; i < guides; i++)
+  pages[`/guide-${i}`] = [
+    `Bread oven guide ${i}`,
+    `<p>Bread oven notes. ${i ? 'Use dry birch logs.' : 'Use seasoned oak &lt;b&gt;planks&lt;/b&gt;.'}</p>`,
+  ];
+
+const listening = async (listener) => {
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  return listener.address().port;
+};
+const until = async (what, check) => {
+  for (let i = 0; i < 300; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.fail(`Timed out waiting for ${what}\n${logs.slice(-10).join('')}`);
+};
+const total = async (q) =>
+  (await (await fetch(`${address}/api/search?${new URLSearchParams({ q })}`)).json()).total;
+
+const open = async (t, path = '/', options = {}) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  t.after(async () => {
+    await context.close();
+    assert.deepEqual(errors, []);
+  });
+  await page.goto(address + path);
+  await page.locator('main, hearth-admin').first().waitFor();
+  return page;
+};
+const field = (page) => page.getByRole('combobox', { name: 'Search', exact: true });
+const search = async (page, query) => {
+  const answered = page.waitForResponse((response) => response.url().includes('/api/search?'));
+  await field(page).fill(query);
+  await page.keyboard.press('Enter');
+  await answered;
+  await page.locator('.count, [role=alert]').first().waitFor();
+};
+const titles = (page) => page.locator('article .title').allInnerTexts();
+
+before(async () => {
+  site = createServer((request, response) => {
+    const found = pages[request.url];
+    response.writeHead(found ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end(
+      found
+        ? `<!doctype html><html lang="en"><title>${found[0]}</title><h1>${found[0]}</h1>${found[1]}</html>`
+        : '',
+    );
+  });
+  seed = `http://127.0.0.1:${await listening(site)}/`;
+
+  const probe = createServer();
+  const port = await listening(probe);
+  probe.close();
+  await once(probe, 'close');
+  address = `http://127.0.0.1:${port}`;
+  server = spawn('dotnet', [join(api, 'bin/Release/net10.0/HearthSearch.Api.dll')], {
+    cwd: api,
+    env: {
+      ...process.env,
+      ASPNETCORE_URLS: address,
+      Browser__AdminToken: token,
+      Database__Path: join(data, 'hearth.db'),
+      Indexing__Path: join(data, 'index'),
+      Crawling__AllowedInternalHosts__0: '127.0.0.1',
+      Crawling__PerHostMinimumDelay: '00:00:00.0010000',
+    },
+  });
+  server.stdout.on('data', (chunk) => logs.push(String(chunk)));
+  server.stderr.on('data', (chunk) => logs.push(String(chunk)));
+  await until('the API', () =>
+    fetch(address + '/health/ready').then(
+      (response) => response.ok,
+      () => false,
+    ),
+  );
+  browser = await chromium.launch({ channel: process.env.HEARTH_TEST_BROWSER || 'chrome' });
+});
+
+after(async () => {
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    server.kill();
+    await once(server, 'exit');
+  }
+  site?.close();
+  rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test('an administrator crawls a site and follows its progress', async (t) => {
+  const page = await open(t);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Administration' }).click();
+  await page.getByRole('heading', { name: 'Administration' }).waitFor();
+  const output = page.getByRole('status');
+
+  await page.getByLabel('Seed URL').fill(seed);
+  await page.getByLabel('Admin token').fill('wrong');
+  await page.getByRole('button', { name: 'Start crawl' }).click();
+  await output.getByText('Request failed (401)').waitFor();
+
+  await page.getByLabel('Admin token').fill(token);
+  await page.getByRole('button', { name: 'Start crawl' }).click();
+  await output.getByText('"statistics"').waitFor();
+  assert.match(await page.getByLabel('Job ID').inputValue(), /^[0-9a-f]{32}$/);
+  await until(
+    'all pages to be searchable',
+    async () => (await total('oven')) === guides + 1 && (await total('kilns')) === 1,
+  );
+
+  // Crawled pages wait in the queue for their next refresh.
+  await page.getByRole('button', { name: 'Job status' }).click();
+  await output.getByText(`"pending": ${guides + 3}`).waitFor();
+  await page.getByRole('button', { name: 'Index status' }).click();
+  await output.getByText('"checkpoint"').waitFor();
+  const status = JSON.parse(await output.innerText());
+  assert.equal(status.failures, 0);
+  assert.equal(status.rebuilding, false);
+});
+
+test('web, image and video searches show their own results', async (t) => {
+  const page = await open(t);
+  await search(page, 'bread oven');
+  assert.match(await page.locator('.count').innerText(), new RegExp(`^${guides + 1} results .* Page 1`));
+  assert.equal(await page.locator('article').count(), 10);
+  assert.ok((await page.locator('article mark').count()) > 0);
+
+  await page.getByRole('button', { name: 'Next →' }).click();
+  await page.getByText(/Page 2/).waitFor();
+  assert.equal(await page.locator('article').count(), guides + 1 - 10);
+  assert.equal(await page.getByRole('button', { name: 'Next →' }).count(), 0);
+  await page.goBack();
+  await page.getByText(/Page 1/).waitFor();
+
+  await search(page, 'kiln');
+  await page.getByRole('button', { name: 'Images' }).click();
+  await page.getByRole('button', { name: 'Clay kiln at dusk' }).click();
+  const preview = page.getByRole('dialog', { name: 'Media preview' });
+  assert.equal(await preview.getByRole('link', { name: 'Visit page' }).getAttribute('href'), seed + 'gallery');
+  assert.equal(await preview.getByRole('link', { name: 'Open original' }).getAttribute('href'), seed + 'clay.png');
+  assert.equal(await page.locator('article img, dialog img').count(), 0, 'previews must wait for consent');
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+
+  await page.getByRole('button', { name: 'Videos' }).click();
+  await page.getByRole('button', { name: 'Firing the kiln' }).waitFor();
+});
+
+test('query operators narrow the results and page text is never run as markup', async (t) => {
+  const page = await open(t);
+  await search(page, 'oven filetype:pdf');
+  assert.deepEqual(await titles(page), ['Service manual']);
+  await search(page, '"bread oven" -birch -filetype:pdf');
+  assert.deepEqual(await titles(page), ['Bread oven guide 0']);
+  await search(page, 'seasoned planks');
+  assert.match(await page.locator('article p').innerText(), /<b>planks<\/b>/);
+  assert.equal(await page.locator('article p b').count(), 0);
+  await search(page, 'oven site:example.org');
+  await page.getByText('No matches.').waitFor();
+});
+
+test('the keyboard alone reaches search, suggestions and dialogs', async (t) => {
+  const page = await open(t);
+  const input = field(page);
+  await page.keyboard.press('/');
+  assert.equal(await input.evaluate((element) => element === document.activeElement), true);
+  await page.keyboard.type('servi');
+  await page.getByRole('option', { name: 'Service manual' }).waitFor();
+  assert.equal(await input.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('ArrowDown');
+  const active = await input.getAttribute('aria-activedescendant');
+  assert.equal(await page.locator('#' + active).getAttribute('aria-selected'), 'true');
+  await page.keyboard.press('Escape');
+  await page.locator('[role=combobox][aria-expanded=false]').waitFor();
+
+  await page.keyboard.type('c');
+  await page.getByRole('option', { name: 'Service manual' }).waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('link', { name: 'Service manual' }).waitFor();
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Search settings' });
+  await dialog.waitFor();
+  assert.equal(await dialog.evaluate((element) => element.contains(document.activeElement)), true);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Settings');
+});
+
+test('failures are announced and can be retried', async (t) => {
+  const page = await open(t);
+  let failing = true;
+  await page.route('**/api/search?*', (route) => (failing ? route.fulfill({ status: 503 }) : route.continue()));
+  await search(page, 'oven');
+  assert.match(await page.getByRole('alert').innerText(), /Search unavailable/);
+  failing = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('article').first().waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0);
+
+  await page.goto(address + '/#/?q=oven&page=101');
+  await page.getByText('Check your query and page number.').waitFor();
+});
+
+test('the header reports the index state', async (t) => {
+  const page = await open(t);
+  let status;
+  await page.route('**/api/index/status', (route) =>
+    status ? route.fulfill({ json: status }) : route.fulfill({ status: 500 }),
+  );
+  for (const [next, text] of [
+    [{ rebuilding: true, pending: 5 }, 'Index rebuilding'],
+    [{ rebuilding: false, pending: 5 }, 'Updating index'],
+    [{ rebuilding: false, pending: 0 }, 'Local index ready'],
+    [null, 'Status unavailable'],
+  ]) {
+    status = next;
+    await page.reload();
+    await page.getByText(text).waitFor();
+  }
+});
+
+test('external searches need an explicit choice that a shared link cannot make', async (t) => {
+  const page = await open(t);
+  const requests = [];
+  await page.route('**/api/settings', async (route) => {
+    const settings = await (await route.fetch()).json();
+    const engines = [{ name: 'Example', web: 'example' }];
+    await route.fulfill({ json: { ...settings, gateway: 'gateway.example', engines } });
+  });
+  await page.route('**/api/search?*', (route) => {
+    const mode = new URL(route.request().url()).searchParams.get('mode');
+    requests.push([mode, route.request().headers()['x-hearth-forward']]);
+    return route.fulfill({
+      headers: mode === 'local' ? {} : { 'X-Hearth-Fallback': 'local' },
+      json: { results: [], total: 0, totalIsCapped: false, hasMore: false, tookMs: 1 },
+    });
+  });
+  await page.goto(address + '/#/?q=oven&mode=live&engine=Example');
+  await page.reload();
+  await page.locator('.count').waitFor();
+  assert.deepEqual(requests.at(-1), ['local', undefined]);
+
+  await page.getByLabel('Source', { exact: true }).selectOption('live');
+  await page.getByText('Search will send your query to Example via gateway.example.').waitFor();
+  await page.getByRole('button', { name: 'Run search' }).click();
+  await page.getByRole('button', { name: 'Allow and search' }).click();
+  await page.getByText('External search unavailable. Showing local results only.').waitFor();
+  assert.deepEqual(requests.at(-1), ['live', 'Example']);
+});
+
+test('theme and SafeSearch choices survive a reload', async (t) => {
+  const background = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const page = await open(t, '/', { colorScheme: 'light' });
+  const light = await background(page);
+  await page.getByRole('button', { name: 'Change theme, currently system' }).click();
+  await page.getByRole('button', { name: 'Dark' }).click();
+  const dark = await background(page);
+  assert.notEqual(dark, light);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('SafeSearch').uncheck();
+  await page.reload();
+  await page.getByRole('button', { name: 'Change theme, currently dark' }).waitFor();
+  assert.equal(await background(page), dark);
+  assert.equal(await page.locator('dialog input[type=checkbox]').isChecked(), false);
+
+  const system = await open(t, '/', { colorScheme: 'dark' });
+  assert.equal(await background(system), dark);
+});
+
+// Covers WCAG success criterion 1.4.3 (text contrast), alternative text and unique identifiers.
+const audit = () => {
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (colour) => {
+    canvas.clearRect(0, 0, 1, 1);
+    canvas.fillStyle = colour;
+    canvas.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const over = (top, bottom) => bottom.map((value, i) => top[i] * top[3] + value * (1 - top[3]));
+  const luminance = (colour) =>
+    colour
+      .map((value) => value / 255)
+      .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+  const background = (element) => {
+    const layers = [];
+    for (let current = element; current; current = current.parentElement) {
+      layers.push(rgba(getComputedStyle(current).backgroundColor));
+      if (layers.at(-1)[3] === 1) break;
+    }
+    return layers.reduceRight((below, layer) => over(layer, below), [255, 255, 255]);
+  };
+  const problems = [];
+  const compare = (element, colour, text) => {
+    const style = getComputedStyle(element);
+    const behind = background(element);
+    const [low, high] = [luminance(over(rgba(colour), behind)), luminance(behind)].sort((a, b) => a - b);
+    const ratio = (high + 0.05) / (low + 0.05);
+    const size = parseFloat(style.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+    if (ratio < (large ? 3 : 4.5)) problems.push(`contrast ${ratio.toFixed(2)}: ${text.trim().slice(0, 40)}`);
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const element = walker.currentNode.parentElement;
+    if (walker.currentNode.data.trim() && element.checkVisibility() && !element.closest(':disabled, script, style'))
+      compare(element, getComputedStyle(element).color, walker.currentNode.data);
+  }
+  for (const input of document.querySelectorAll('input[placeholder]'))
+    if (input.checkVisibility() && !input.value)
+      compare(input, getComputedStyle(input, '::placeholder').color, input.placeholder);
+  for (const image of document.images)
+    if (!image.hasAttribute('alt')) problems.push('image without alternative text: ' + image.src);
+  const ids = [...document.querySelectorAll('[id]')].map((element) => element.id);
+  for (const id of new Set(ids.filter((value, i) => ids.indexOf(value) !== i))) problems.push('duplicate id: ' + id);
+  return problems;
+};
+
+// Covers WCAG success criterion 4.1.2, using the names that Chromium gives to assistive technology.
+const unnamed = async (page) => {
+  const controls = 'button link textbox combobox checkbox spinbutton option dialog listbox navigation'.split(' ');
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send('Accessibility.getFullAXTree');
+  await session.detach();
+  return nodes
+    .filter((node) => !node.ignored && controls.includes(node.role?.value) && !node.name?.value?.trim())
+    .map((node) => 'no accessible name: ' + node.role.value);
+};
+
+for (const colorScheme of ['light', 'dark'])
+  for (const width of [1280, 360])
+    test(`views are readable and labelled in ${colorScheme} at ${width} pixels`, async (t) => {
+      const page = await open(t, '/', { colorScheme, viewport: { width, height: 740 } });
+      const check = async (view) => {
+        assert.deepEqual([...(await page.evaluate(audit)), ...(await unnamed(page))], [], view);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        assert.ok(overflow <= 0, `${view} scrolls sideways by ${overflow} pixels`);
+      };
+      await check('home');
+      await page.getByRole('link', { name: 'Preferences' }).click();
+      await page.getByRole('heading', { name: 'Search preferences' }).waitFor();
+      await check('preferences');
+      await page.getByRole('link', { name: '← Back to search' }).click();
+      for (const name of ['Filters', 'Shortcuts', 'Saved and recent']) {
+        await page.getByRole('button', { name, exact: true }).click();
+        await check(name);
+        await page.keyboard.press('Escape');
+      }
+      for (const name of ['Appearance', 'Search source', 'Privacy']) {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await check('settings');
+        await page.getByRole('button', { name, exact: true }).click();
+        await check(name);
+        await page.keyboard.press('Escape');
+      }
+      await field(page).fill('bre');
+      await page.getByRole('option').first().waitFor();
+      await page.keyboard.press('ArrowDown');
+      await check('suggestions');
+      await search(page, 'bread oven');
+      await check('web results');
+      await page.getByRole('button', { name: 'Report', exact: true }).first().click();
+      await check('report preview');
+      await page.keyboard.press('Escape');
+      await search(page, 'kiln');
+      await page.getByRole('button', { name: 'Images' }).click();
+      await page.getByRole('button', { name: 'Clay kiln at dusk' }).click();
+      await check('image preview');
+      await page.goto(address + '/#/admin');
+      await page.getByRole('heading', { name: 'Administration' }).waitFor();
+      await check('administration');
+    });

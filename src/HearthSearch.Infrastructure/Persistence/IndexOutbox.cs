@@ -6,20 +6,25 @@ using HearthSearch.Core.Indexing;
 namespace HearthSearch.Infrastructure.Persistence;
 
 public sealed record IndexChange(long Sequence, string Id, bool Stale, IndexedDocument? Document);
-public sealed record IndexBatch(long Pending, long Checkpoint, IReadOnlyList<IndexChange> Changes);
+/// <param name="Pending">All unacknowledged changes. Counted only when reading from the start.</param>
+/// <param name="More">Whether the batch ended at a size limit, so further changes may be waiting.</param>
+public sealed record IndexBatch(long Pending, long Checkpoint, IReadOnlyList<IndexChange> Changes, bool More);
 
 public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
 {
+    private const int AcknowledgementChunk = 1000;
+
     private readonly DatabaseWorkerQueue queue = new(1, options.QueueCapacity);
 
     public Task<IndexBatch> ReadAsync(CancellationToken token, long after = 0, long through = long.MaxValue) =>
-        queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
+        queue.ExecuteAsync(() => DatabaseTransaction.Read(options.Path, connection =>
         {
-            long pending = Scalar(connection, "SELECT COUNT(*) FROM index_changes WHERE processed_at IS NULL");
-            long checkpoint = Scalar(connection, "SELECT COALESCE(MAX(id),0) FROM index_changes WHERE processed_at IS NOT NULL");
+            long pending = after > 0 ? 0 : Scalar(connection, "SELECT COUNT(*) FROM index_changes WHERE processed_at IS NULL");
+            long checkpoint = after > 0 ? 0 : Scalar(connection,
+                "SELECT COALESCE((SELECT id FROM index_changes WHERE processed_at IS NOT NULL ORDER BY id DESC LIMIT 1), 0)");
             var changes = new List<IndexChange>();
-            if (pending == 0)
-                return new IndexBatch(pending, checkpoint, changes);
+            if (after == 0 && pending == 0)
+                return new IndexBatch(pending, checkpoint, changes, false);
 
             long authorityGeneration = Scalar(connection, "SELECT COALESCE(MAX(generation),0) FROM search_authority");
             using var command = DatabaseConnection.Command(connection, """
@@ -34,6 +39,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
                 """, ("$limit", options.BatchSize), ("$after", after), ("$through", through), ("$authorityGeneration", authorityGeneration));
             using var row = command.ExecuteReader();
             long bytes = 0;
+            bool full = false;
             while (row.Read())
             {
                 token.ThrowIfCancellationRequested();
@@ -50,7 +56,10 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
                     document = ReadDocument(row, id, version, 6);
                     bytes += 2L * (document.Body.Length + document.Title.Length);
                     if (bytes > options.MaximumBatchBytes && changes.Count > 0)
+                    {
+                        full = true;
                         break;
+                    }
                 }
                 changes.Add(new(row.GetInt64(0), id, stale, document));
             }
@@ -60,15 +69,15 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
                 if (changes[i].Document is { } document)
                     changes[i] = changes[i] with { Document = document with { Media = Media(connection, document.Id, token) } };
             }
-            return new IndexBatch(pending, checkpoint, changes);
+            return new IndexBatch(pending, checkpoint, changes, full || changes.Count == options.BatchSize);
         }, token), token);
 
     public Task<long> WatermarkAsync(CancellationToken token) =>
-        queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
+        queue.ExecuteAsync(() => DatabaseTransaction.Read(options.Path, connection =>
             Scalar(connection, "SELECT COALESCE(MAX(id),0) FROM index_changes"), token), token);
 
     public Task<List<IndexedDocument>> ScanAsync(string after, string through, CancellationToken token) =>
-        queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
+        queue.ExecuteAsync(() => DatabaseTransaction.Read(options.Path, connection =>
         {
             long authorityGeneration = Scalar(connection, "SELECT COALESCE(MAX(generation),0) FROM search_authority");
             using var command = DatabaseConnection.Command(connection, """
@@ -100,7 +109,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
         }, token), token);
 
     public Task<string> LastIdAsync(CancellationToken token) =>
-        queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
+        queue.ExecuteAsync(() => DatabaseTransaction.Read(options.Path, connection =>
         {
             using var command = DatabaseConnection.Command(connection, "SELECT COALESCE(MAX(id),'') FROM documents");
             return (string)command.ExecuteScalar()!;
@@ -135,16 +144,17 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
         return media;
     }
 
-    public Task AcknowledgeAsync(IndexBatch batch, CancellationToken token) =>
+    public Task AcknowledgeAsync(IReadOnlyCollection<long> sequences, CancellationToken token) =>
         queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            foreach (var change in batch.Changes)
+            foreach (long[] chunk in sequences.Chunk(AcknowledgementChunk))
             {
                 token.ThrowIfCancellationRequested();
+                // Filtering on processed_at as well makes Turso scan the pending index for every row.
                 DatabaseConnection.Execute(connection, """
-                    UPDATE index_changes SET processed_at = $now WHERE id = $id AND processed_at IS NULL
-                    """, ("$now", now), ("$id", change.Sequence));
+                    UPDATE index_changes SET processed_at = $now WHERE id IN (SELECT value FROM json_each($ids))
+                    """, ("$now", now), ("$ids", JsonSerializer.Serialize(chunk)));
             }
             return true;
         }, token), token);

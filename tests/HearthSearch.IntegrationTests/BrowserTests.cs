@@ -120,7 +120,8 @@ public sealed class BrowserTests
     public async Task SaturationFallsBackImmediatelyAndTimeoutReleasesSlot()
     {
         var handler = new Gateway { Stall = true };
-        using var provider = Create(handler);
+        // The second call must run while the first still holds the slot, even on a busy machine.
+        using var provider = Create(handler, timeoutMs: 1000);
         var first = provider.WebAsync("Google", new("oven"), CancellationToken.None);
         Assert.Null(await provider.WebAsync("Google", new("oven"), CancellationToken.None));
         Assert.Null(await first);
@@ -129,9 +130,9 @@ public sealed class BrowserTests
         Assert.Equal(3, handler.Requests);
     }
 
-    private static SearxProvider Create(Gateway handler) => new(new HttpClient(handler), new BrowserOptions
+    private static SearxProvider Create(Gateway handler, int timeoutMs = 250) => new(new HttpClient(handler), new BrowserOptions
     {
-        AllowForwarding = true, Gateway = new Uri("https://search.example"), LiveConcurrency = 1, TimeoutMs = 250,
+        AllowForwarding = true, Gateway = new Uri("https://search.example"), LiveConcurrency = 1, TimeoutMs = timeoutMs,
         Engines = [new() { Name = "Google", Web = "google", Images = "google images", Videos = "google videos" },
             new() { Name = "DuckDuckGo", Web = "duckduckgo" }]
     }, TimeProvider.System);

@@ -38,6 +38,6 @@ jobs:
         run: ./scripts/check-dependency-licenses.ps1
       - run: dotnet build HearthSearch.slnx --configuration Release --no-restore
       - run: dotnet test --solution HearthSearch.slnx --configuration Release --no-build --no-restore
-      - name: Verify search experience in Chrome
+      - name: Test the interface in Chrome
         run: npm test
         working-directory: web

@@ -22,7 +22,9 @@ The initial migration defines these tables.
 | query_events | Event ID, query, result count, latency, timestamp and optional click |
 | schema_migrations | Migration ID, checksum and application timestamp |
 
-Migration 3 creates `result_reports` with a random identifier, page address, category, optional comment, UTC creation time in Unix milliseconds and resolution flag. It is independent of the document outbox and does not require an index rebuild. Back up the database before upgrading. Older builds reject newer migration histories. See [retention and access](search-api.md#result-reports).
+Migration 2 adds [frontier scheduling](crawling-frontier-fetching-extraction.md). Migration 3 rebuilds `index_changes` without `AUTOINCREMENT` and keeps its rows. `AUTOINCREMENT` only prevents the reuse of IDs after the newest rows are deleted. Hearth Search never deletes these rows, so new IDs still increase without it. Any future pruning must keep the newest row.
+
+Migration 4 creates `result_reports` with a random identifier, page address, category, optional comment, UTC creation time in Unix milliseconds and resolution flag. It is independent of the document outbox and does not require an index rebuild. Back up the database before upgrading. Older builds reject newer migration histories. See [retention and access](search-api.md#result-reports).
 
 Indexes support document version, canonical URL, due frontier work, expired leases, job status, incoming and outgoing links, pending index changes and query retention. Index changes deliberately retain document IDs independently of the current document row so deletion events can survive removal of the document. All timestamps in the document contract and migration history are Unix milliseconds.
 
