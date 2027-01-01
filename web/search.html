@@ -1,0 +1,244 @@
+<header>
+  <div class="row"><i class="dot" [class.pending]="status() !== 'Local index ready'"></i>{{ status() }}</div>
+  <div class="row">
+    <button aria-label="Change theme, currently {{ theme.value }}" aria-haspopup="dialog" (click)="appearance.showModal()">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+        <path d="M21 12.7A9 9 0 1 1 11.3 3 7 7 0 0 0 21 12.7Z" />
+      </svg>
+      <span class="label">{{ theme.value }}</span>
+    </button>
+    <button aria-haspopup="dialog" (click)="settings.showModal()">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+        <path d="M4 6h16M4 18h16M8 3v6m8 6v6" />
+      </svg>
+      Settings
+    </button>
+  </div>
+</header>
+<main>
+  <button class="brand" routerLink="/" aria-label="Hearth Search home">
+    <img src="/icon.png" alt="" />Hearth<span>Search</span>
+  </button>
+  <p class="tag">Search your index. Explore the web. Stay in control.</p>
+  <div class="wrap">
+    <form role="search" (submit)="$event.preventDefault(); search(suggestions()[active] || field.value)">
+      <svg
+        width="19"
+        height="19"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <path d="M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0" />
+      </svg>
+      <input
+        #field
+        aria-label="Search"
+        placeholder="What are you looking for?"
+        autocomplete="off"
+        [formControl]="query"
+        [maxLength]="config()?.maximumQueryLength || 256"
+        role="combobox"
+        [attr.aria-expanded]="suggestions().length > 0"
+        aria-controls="suggestions"
+        aria-autocomplete="list"
+        [attr.aria-activedescendant]="active < 0 ? null : 'option' + active"
+        (keydown)="key($event)"
+        (blur)="dismiss()"
+      />
+      @if (field.value) {
+        <button type="button" aria-label="Clear query" (click)="query.reset(); field.focus()">✕</button>
+      } @else {
+        <kbd>/</kbd>
+      }
+      <button class="go" aria-label="Run search"><span>Search</span> →</button>
+    </form>
+    <div id="list" [hidden]="!suggestions().length">
+      <div id="suggestions" role="listbox" aria-label="Suggestions">
+        @for (item of suggestions(); track $index) {
+          <button
+            role="option"
+            [id]="'option' + $index"
+            [attr.aria-selected]="active === $index"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="search(item)"
+          >
+            {{ item }}
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+  <nav class="tabs" aria-label="Search category">
+    @for (type of types; track type) {
+      <button [attr.aria-pressed]="kind === type" (click)="choose(type)">
+        {{ type[0].toUpperCase() + type.slice(1) }}
+      </button>
+    }
+  </nav>
+  <div class="tools">
+    <select
+      #source
+      aria-label="Source"
+      [value]="mode"
+      (change)="selectMode(source.value)"
+    >
+      <option value="local">Local index</option>
+      <option value="live" [disabled]="!available().length">Live</option>
+      <option value="blended" [disabled]="!available().length">Blended</option>
+    </select>
+    @if (mode !== 'local') {
+      <select #provider aria-label="Engine" [value]="engine" (change)="engine = provider.value">
+        @for (e of available(); track e.name) {
+          <option [value]="e.name">{{ e.name }}</option>
+        }
+      </select>
+    } @else {
+      <small>Queries stay on this instance</small>
+    }
+    @if (term()) {
+      <button (click)="settings.showModal()">SafeSearch {{ safe.value ? 'on' : 'off' }}</button>
+    }
+  </div>
+  @if (mode !== 'local') {
+    <p class="notice">Search will send your query to {{ engine }} via {{ config()?.gateway }}.</p>
+  }
+  @if (kind !== 'web') {
+    <button (click)="thumbnails = !thumbnails">{{ thumbnails ? 'Hide' : 'Load' }} external thumbnails</button>
+    <p class="notice">Loading previews contacts external sites.</p>
+  }
+  <section aria-live="polite" [class.media]="kind !== 'web'">
+    @if (loading()) {
+      <p>Searching…</p>
+    }
+    @if (error()) {
+      <p role="alert">{{ error() }}</p>
+      <button (click)="search(term(), page)">Try again</button>
+    }
+    @if (fallback()) {
+      <p>External search unavailable. Showing local results only.</p>
+    }
+    @if (results(); as r) {
+      <div class="count">
+        {{ r.total }}{{ r.totalIsCapped ? '+' : '' }}
+        {{ r.total === 1 && !r.totalIsCapped ? 'result' : 'results' }} · {{ r.tookMs.toFixed(1) }} ms · Page
+        {{ page }}
+      </div>
+      @if (r.didYouMean) {
+        <button (click)="search(r.didYouMean)">Did you mean {{ r.didYouMean }}?</button>
+      }
+      @if (!r.results.length) {
+        <p>No matches. Try fewer words or another category. An empty index needs a crawl first.</p>
+      }
+      @for (hit of r.results; track $index) {
+        <article>
+          <div class="row">
+            <code>{{ hit.displayUrl || hit.pageUrl }}</code>
+            @if (hit.source !== 'local' || mode === 'blended') {
+              <span>{{ hit.source }}</span>
+            }
+          </div>
+          @if (hit.url) {
+            <a class="title" [href]="hit.url" (click)="click($index + 1)">{{ hit.title || hit.url }}</a>
+            <p [innerHTML]="hit.snippet"></p>
+          } @else {
+            <button (click)="preview = hit; media.showModal()">
+              @if (thumbnails && hit.thumbnail) {
+                <img
+                  loading="lazy"
+                  [src]="hit.thumbnail"
+                  alt=""
+                  (error)="$any($event.target).hidden = true"
+                />
+              }
+              {{ hit.title || hit.alt || hit.src }} {{ hit.duration ? hit.duration + ' s' : '' }}
+            </button>
+          }
+        </article>
+      }
+      <nav class="row end" aria-label="Pagination">
+        @if (page > 1) {
+          <button (click)="search(term(), page - 1)">← Previous</button>
+        }
+        @if (r.hasMore) {
+          <button (click)="search(term(), page + 1)">Next →</button>
+        }
+      </nav>
+    }
+  </section>
+</main>
+@if (!term()) {
+  <hearth-landscape />
+}
+<footer>
+  Hearth Search · AGPL-3.0-only
+  <a href="/notices.txt">Licences</a>
+  @if (config(); as c) {
+    <a [href]="c.source">Source code for this version ↗</a>
+  }
+</footer>
+<dialog #settings aria-label="Search settings">
+  <div class="row end">
+    <h2>Settings</h2>
+    <button aria-label="Close" (click)="settings.close()">✕</button>
+  </div>
+  <p>Personalise Hearth Search.</p>
+  <button (click)="settings.close(); appearance.showModal()">Appearance</button>
+  <button (click)="settings.close(); sources.showModal()">Search source</button>
+  <button (click)="settings.close(); privacy.showModal()">Privacy</button>
+  @if (config()?.administration) {
+    <button routerLink="/admin" (click)="settings.close()">Administration</button>
+  }
+  <label><input type="checkbox" [formControl]="safe" /> SafeSearch</label>
+</dialog>
+<dialog #appearance aria-label="Appearance">
+  <div class="row end">
+    <h2>Appearance</h2>
+    <button aria-label="Close" (click)="appearance.close()">✕</button>
+  </div>
+  <p>Choose how Hearth looks.</p>
+  @for (choice of ['System', 'Light', 'Dark']; track choice) {
+    <button [attr.aria-pressed]="theme.value === choice.toLowerCase()"
+      (click)="theme.setValue(choice.toLowerCase()); appearance.close()">{{ choice }}</button>
+  }
+</dialog>
+<dialog #privacy aria-label="Privacy">
+  <div class="row end">
+    <h2>Privacy</h2>
+    <button aria-label="Close" (click)="privacy.close()">✕</button>
+  </div>
+  <p>Suggestions use the local index. Live and Blended send queries to the selected engine via the configured gateway.</p>
+  <p>Searches can appear in browser history and server logs. Loading thumbnails contacts external sites.</p>
+  @if (config()?.clickMetrics) {
+    <p>This instance counts result clicks by position without recording the URL or query in the metric.</p>
+  }
+</dialog>
+<dialog #sources aria-label="Search source">
+  <div class="row end">
+    <h2>Search source</h2>
+    <button aria-label="Close" (click)="sources.close()">✕</button>
+  </div>
+  <p>Live sends your query to an external engine. Blended also searches your local index.</p>
+  @for (choice of ['Local', 'Live', 'Blended']; track choice) {
+    <button [attr.aria-pressed]="mode === choice.toLowerCase()" [disabled]="choice !== 'Local' && !available().length"
+      (click)="selectMode(choice.toLowerCase()); sources.close()">{{ choice }}</button>
+  }
+  @if (!available().length) {
+    <p>No external engine configured for this category.</p>
+  }
+</dialog>
+<dialog #media aria-label="Media preview" (close)="preview = undefined">
+  <button (click)="media.close()">Close</button>
+  @if (preview; as item) {
+    <h2>{{ item.title || item.alt }}</h2>
+    @if (thumbnails && item.thumbnail) {
+      <img [src]="item.thumbnail" alt="Media preview" />
+    }
+    <p><a [href]="item.pageUrl">Visit page</a> · <a [href]="item.src">Open original</a></p>
+  }
+</dialog>

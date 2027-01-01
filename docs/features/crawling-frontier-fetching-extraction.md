@@ -2,6 +2,8 @@
 
 The crawler keeps a persistent queue of URLs, called the frontier. It schedules visits by host, checks each destination and saves the extracted content for indexing. The design covers [issue 8](https://github.com/bolorundurowb/hearth-search/issues/8), [issue 9](https://github.com/bolorundurowb/hearth-search/issues/9) and [issue 10](https://github.com/bolorundurowb/hearth-search/issues/10).
 
+The [administration API](search-api.md#administration) schedules single-seed crawls. During extraction, adjacent block elements are separated by whitespace so that minified HTML preserves word boundaries in snippets. Inline formatting retains words split across tags. Existing content picks up this change on re-extraction.
+
 ## Durable crawl frontier and job lifecycle
 
 `ICrawlFrontier` (`HearthSearch.Core.Crawling`) and `AsyncCrawlFrontier` (`HearthSearch.Infrastructure.Persistence`) provide durable crawl jobs and URL scheduling backed by embedded Turso.

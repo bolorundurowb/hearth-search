@@ -180,17 +180,17 @@ PageRank runs periodically over a consistent link-graph snapshot on a background
 
 ## 7. Live web search
 
-Provide ILiveSearchProvider with asynchronous web, image and video methods. Investigate an authorised DuckDuckGo integration that supports the existing result types. Validate availability and terms, and avoid assuming Python ddgs has a direct C# equivalent. Keep live search optional with timeouts, cancellation, concurrency limits and circuit breaking.
+The [external engine adapter](features/search-api.md#choosing-a-live-provider) implements ILiveSearchProvider for web, image and video results through a privately operated SearXNG gateway. Authorise engines individually. Keep live search optional with timeouts, cancellation, concurrency limits and circuit breaking.
 
 Support local-only, live-only and blended modes. Normalise URLs and deduplicate, combine rankings predictably, retain source labels and provide local results on upstream failure. Make live query forwarding user-configurable because it sends query text to an external service.
 
 ## 8. Web API and frontend
 
-Build a standalone Angular single-page application using TypeScript, Angular CLI, standalone components, Angular Router, Signals for local reactive state, RxJS for asynchronous request flows and Angular HttpClient for typed REST integration. Use semantic HTML and CSS with the supplied Hearth Search branding and theme tokens. Lazy-load administration routes to keep the initial search experience lightweight.
+Build a standalone Angular single-page application using TypeScript, the Angular ahead-of-time compiler, standalone components, Angular Router, Signals for local reactive state, RxJS for asynchronous request flows and Angular HttpClient for typed REST integration. Use semantic HTML and CSS with the supplied Hearth Search branding and theme tokens. Lazy-load administration routes to keep the initial search experience lightweight.
 
-Pin a supported Angular release and compatible Node.js, TypeScript and RxJS versions when scaffolding the frontend. Commit the npm lockfile, use reproducible builds and audit frontend dependencies and redistributed assets. Serve the compiled browser assets from ASP.NET Core with same-origin API requests and client-route fallback that preserves API and health endpoint handling. Node.js is required for development and build stages only. See the [frontend feature plan](features/web-frontend.md), [approved offline prototype](design/hearth-search.html) and [interface design prompt](frontend-design-prompt.md).
+Use the pinned versions in the [frontend guide](features/web-frontend.md). Commit the npm lockfile, use reproducible builds and audit frontend dependencies and redistributed assets. Serve the compiled browser assets from ASP.NET Core with same-origin API requests and client-route fallback that preserves API and health endpoint handling. Node.js is required for development and build stages only. See the [frontend feature plan](features/web-frontend.md), [approved offline prototype](design/hearth-search.html) and [interface design prompt](frontend-design-prompt.md).
 
-Preserve existing search response fields and route compatibility. Proposed routes, subject to source inventory:
+Preserve existing search response fields and route compatibility. See the [current request contracts](features/search-api.md).
 
 | Method | Route | Purpose |
 |---|---|---|

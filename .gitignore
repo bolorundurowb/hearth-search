@@ -8,6 +8,10 @@ coverage/
 *.coverage
 *.coveragexml
 
+/web/node_modules/
+/web/.compiled/
+/src/HearthSearch.Api/wwwroot/
+
 # IDE and user settings
 .vs/
 .idea/

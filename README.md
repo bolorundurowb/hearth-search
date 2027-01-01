@@ -12,11 +12,20 @@ Hearth Search crawls websites, indexes their content and answers queries on infr
 - [Embedded Turso](docs/features/transactional-persistence.md) stores documents and pending index changes together. The [Lucene.NET worker](docs/features/lucene-index-schema.md) applies those changes and can rebuild a lost index.
 - The [local search service](docs/features/local-search.md) supports web, image and video queries, BM25 ranking, snippets, spelling suggestions, autocomplete and SafeSearch. Applications can call `ISearchService` directly.
 
-Public search endpoints, the Angular interface, authority and freshness ranking, optional live results and container releases are planned. See the [technical plan](docs/technical-plan.md) for the delivery phases.
+The [Angular interface](docs/features/web-frontend.md) uses the [search and administration API](docs/features/search-api.md). Search stays local unless an administrator configures an authorised SearXNG gateway and the user selects an external engine. See the [technical plan](docs/technical-plan.md) for the delivery phases.
 
 Download the [approved search prototype](docs/design/hearth-search.html) and open it in a browser to try the homepage and results offline. It uses sample data. See the [design decisions](docs/features/web-frontend.md#approved-design) for the Angular implementation.
 
 ## Development
+
+Build the client first with Node.js 26.13.0 and npm. The API serves the generated assets directly.
+
+```sh
+cd web
+npm ci --ignore-scripts
+npm run build
+cd ..
+```
 
 Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and PowerShell 7. Run these checks from the repository root.
 

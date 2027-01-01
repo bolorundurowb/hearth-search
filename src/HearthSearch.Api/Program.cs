@@ -6,6 +6,7 @@ using HearthSearch.Core.Persistence;
 using HearthSearch.Core.Search;
 using HearthSearch.Crawling;
 using HearthSearch.Infrastructure.Persistence;
+using HearthSearch.Infrastructure;
 using HearthSearch.Search;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -33,6 +34,15 @@ public static class Program
         AddStructuredLogging(builder);
         AddApplicationOptions(builder);
         AddTelemetry(builder);
+        builder.Services.AddSingleton<IValidateOptions<BrowserOptions>, ValidatableOptionsValidator<BrowserOptions>>();
+        builder.Services.AddOptions<BrowserOptions>().Bind(builder.Configuration.GetSection("Browser")).ValidateOnStart();
+        builder.Services.AddSingleton<ILiveSearchProvider>(services => new SearxProvider(
+            new HttpClient(new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            }) { MaxResponseContentBufferSize = 2 * 1024 * 1024 },
+            services.GetRequiredService<IOptions<BrowserOptions>>().Value, services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<SearchRouter>();
         builder.Services.AddHostedService<DatabaseInitialization>();
         builder.Services.AddSingleton<IAsyncDocumentStorage>(services =>
             new AsyncDocumentStorage(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
@@ -87,6 +97,7 @@ public static class Program
             services.GetRequiredService<HostRateLimiter>(),
             services.GetRequiredService<TimeProvider>()));
         builder.Services.AddHealthChecks();
+        builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 
         var app = builder.Build();
 
@@ -95,7 +106,7 @@ public static class Program
         // not cause the process to be restarted.
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
         app.MapHealthChecks("/health/ready");
-        app.MapGet("/api/index/status", (IndexWorker worker) => worker.Status);
+        app.MapBrowser();
 
         app.Logger.LogInformation(
             "Hearth Search is starting in the {Environment} environment.",
@@ -107,6 +118,7 @@ public static class Program
     private static void AddStructuredLogging(WebApplicationBuilder builder)
     {
         builder.Logging.ClearProviders();
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
     }
 
@@ -120,6 +132,10 @@ public static class Program
 
         builder.Services.AddOptions<DatabaseOptions>()
             .Bind(builder.Configuration.GetSection(DatabaseOptions.SectionName))
+            .PostConfigure(options =>
+            {
+                if (!string.IsNullOrWhiteSpace(options.Path)) options.Path = Path.GetFullPath(options.Path);
+            })
             .ValidateOnStart();
         builder.Services.AddOptions<IndexingOptions>()
             .Bind(builder.Configuration.GetSection(IndexingOptions.SectionName))

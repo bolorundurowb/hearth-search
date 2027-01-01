@@ -18,7 +18,7 @@ For web searches, `SearchService` retrieves up to `Search:CandidateCount` candid
 2. **Authority:** The stored Lucene `authority` value, clamped to `[0, 1]`.
 3. **Freshness:** Exponential decay \(\exp(-\ln(2) \cdot \text{ageDays} / \text{FreshnessHalfLifeDays})\) computed from `updated_at` relative to the current UTC time (`0.0` if `updated_at <= 0`).
 
-The combined score is the weighted average of the three normalized signals. Ties are broken deterministically by document ID ascending. Snippets and display fields are loaded only for the final page of results.
+The combined score is the weighted average of the three normalized signals. Ties are broken deterministically by document ID ascending. Reranking uses the identifier from the existing sort key and reads authority and update time from segment-local numeric doc values. Each request keeps its own column readers. Only the final page loads stored fields for display and snippets. No schema change or rebuild is required.
 
 ## Configuration
 
