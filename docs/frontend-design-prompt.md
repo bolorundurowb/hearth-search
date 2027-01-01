@@ -8,7 +8,9 @@ Design an interactive Angular application for people who run their own search en
 
 ## Visual direction
 
-Create an original search interface with clean typography, generous whitespace, warm neutral surfaces, subtle borders and restrained shadows and rounded corners. Use the supplied logo and icon, ember primary actions, blue result links, and gold highlights. Keep motion subtle and purposeful. Avoid excessive gradients, glassmorphism and decorative interface elements. Consider Inter or Geist with system font fallbacks, subject to asset licensing.
+Follow the [approved prototype](design/hearth-search.html) and [typography guide](features/web-frontend.md#approved-design). Use Plus Jakarta Sans for the wordmark, headings and result titles, Instrument Sans for controls and body text, and Geist Mono for URLs and technical details. Serve all three locally with system fallbacks.
+
+Keep the layered landscape on the homepage and the compact results list on a plain background. Use warm neutral surfaces, subtle borders, rounded corners, ember primary actions, blue result links and gold highlights. Keep motion subtle and purposeful.
 
 | Role | Light | Dark |
 | --- | --- | --- |

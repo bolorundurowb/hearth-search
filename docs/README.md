@@ -15,7 +15,7 @@ Start with the [setup instructions](../README.md#development) to build the solut
 
 ## Design and research
 
-- [Angular interface plan](features/web-frontend.md) and [design brief](frontend-design-prompt.md)
+- [Approved search prototype](design/hearth-search.html) (download and open offline), [Angular interface plan](features/web-frontend.md) and [design brief](frontend-design-prompt.md)
 - [GhostSearch compatibility and reuse audit](phase-0/ghostsearch-audit.md)
 - [Turso feasibility study and measurements](phase-0/turso-feasibility.md)
 

@@ -14,6 +14,8 @@ Hearth Search crawls websites, indexes their content and answers queries on infr
 
 Public search endpoints, the Angular interface, authority and freshness ranking, optional live results and container releases are planned. See the [technical plan](docs/technical-plan.md) for the delivery phases.
 
+Download the [approved search prototype](docs/design/hearth-search.html) and open it in a browser to try the homepage and results offline. It uses sample data. See the [design decisions](docs/features/web-frontend.md#approved-design) for the Angular implementation.
+
 ## Development
 
 Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and PowerShell 7. Run these checks from the repository root.
