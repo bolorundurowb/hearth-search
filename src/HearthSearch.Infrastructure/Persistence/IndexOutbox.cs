@@ -21,13 +21,17 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
             if (pending == 0)
                 return new IndexBatch(pending, checkpoint, changes);
 
+            long authorityGeneration = Scalar(connection, "SELECT COALESCE(MAX(generation),0) FROM search_authority");
             using var command = DatabaseConnection.Command(connection, """
                 SELECT c.id, c.document_id, c.document_version, c.operation,
                     (SELECT MAX(document_version) FROM index_changes WHERE document_id = c.document_id),
-                    d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at
-                FROM index_changes c LEFT JOIN documents d ON d.id = c.document_id
+                    d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at,
+                    COALESCE(a.score, 0.0)
+                FROM index_changes c
+                LEFT JOIN documents d ON d.id = c.document_id
+                LEFT JOIN search_authority a ON a.document_id = c.document_id AND a.generation = $authorityGeneration
                 WHERE c.processed_at IS NULL ORDER BY c.id LIMIT $limit
-                """, ("$limit", options.BatchSize));
+                """, ("$limit", options.BatchSize), ("$authorityGeneration", authorityGeneration));
             using var row = command.ExecuteReader();
             long bytes = 0;
             while (row.Read())
@@ -45,7 +49,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
                         throw new InvalidDataException("Outbox version has no matching document.");
                     var metadata = row.IsDBNull(9) ? null : JsonSerializer.Deserialize<PageMetadata>(row.GetString(9));
                     document = new(id, version, row.GetString(6), row.GetString(7), row.GetString(8),
-                        metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(10), 0, []);
+                        metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(10), row.GetDouble(11), []);
                     bytes += 2L * (document.Body.Length + document.Title.Length);
                     if (bytes > options.MaximumBatchBytes && changes.Count > 0)
                         break;

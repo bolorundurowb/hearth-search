@@ -1,6 +1,7 @@
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Crawling;
 using HearthSearch.Core.Diagnostics;
+using HearthSearch.Core.Indexing;
 using HearthSearch.Core.Persistence;
 using HearthSearch.Core.Search;
 using HearthSearch.Crawling;
@@ -54,6 +55,11 @@ public static class Program
             new IndexOutbox(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
         builder.Services.AddSingleton<IndexWorker>();
         builder.Services.AddHostedService(services => services.GetRequiredService<IndexWorker>());
+        builder.Services.AddSingleton<IAuthorityStorage>(services => new AuthorityStorage(
+            services.GetRequiredService<IOptions<DatabaseOptions>>().Value,
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<PageRankWorker>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<PageRankWorker>());
         builder.Services.AddSingleton<IUrlNormalizer, UrlNormalizer>();
         builder.Services.AddSingleton<IPageExtractor, AngleSharpPageExtractor>();
         builder.Services.AddSingleton<DestinationValidator>(services =>

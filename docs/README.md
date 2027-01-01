@@ -29,3 +29,4 @@ Distinguish implemented behavior from proposed work. Link related documents and 
 - [Angular web frontend (planned)](features/web-frontend.md)
 - [Frontend interface design prompt](frontend-design-prompt.md)
 - [Local search](features/local-search.md)
+- [Authority and freshness reranking](features/authority-and-freshness-reranking.md)

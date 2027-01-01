@@ -29,7 +29,7 @@ All words are required in a query of one or two words. Longer queries need 60% o
 
 ## Ranking and pagination
 
-Scores use BM25. Title matches have a weight of 3, headings 2 and body 1. The best field decides most of the score, and the other fields contribute a tenth of theirs. Filters do not affect scores. Authority and freshness are not used yet; they belong to [issue 19](https://github.com/bolorundurowb/hearth-search/issues/19).
+Scores use BM25 for initial candidate retrieval, followed by two-stage reranking with normalized text relevance, PageRank authority and freshness (see [authority and freshness reranking](authority-and-freshness-reranking.md)). Title matches have a weight of 3, headings 2 and body 1. The best field decides most of the score, and the other fields contribute a tenth of theirs. Filters do not affect scores.
 
 Equal scores are ordered by document ID, so the order does not depend on index segments. At most `CandidateCount` results can be reached. `Total` is limited to that number, and `TotalIsCapped` reports whether more documents matched. Pages are consistent within one index generation. A refresh between two page requests can move results.
 

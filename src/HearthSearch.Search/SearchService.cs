@@ -28,6 +28,7 @@ public sealed class SearchService : ISearchService
     private readonly SpellingSuggester spelling;
     private readonly AutocompleteProvider autocomplete;
     private readonly MediaRetriever mediaRetriever;
+    private readonly CandidateReranker reranker;
     private readonly QueryCache cache;
     private readonly QueryHistory history = new();
     private readonly SemaphoreSlim queryGate;
@@ -47,6 +48,7 @@ public sealed class SearchService : ISearchService
         spelling = new SpellingSuggester(analyzer, safeSearch);
         autocomplete = new AutocompleteProvider(analyzer, safeSearch);
         mediaRetriever = new MediaRetriever(analyzer, safeSearch);
+        reranker = new CandidateReranker(options, timeProvider);
         cache = new QueryCache(options.CacheCapacity, options.CacheDuration, timeProvider);
         queryGate = new SemaphoreSlim(options.MaximumConcurrentQueries);
     }
@@ -124,10 +126,8 @@ public sealed class SearchService : ISearchService
             return Response([], 0, false);
 
         cancellationToken.ThrowIfCancellationRequested();
-        int candidates = mediaKind is null
-            ? (int)Math.Min((long)request.Page * options.PageSize, options.CandidateCount)
-            : options.CandidateCount;
-        var matches = searcher.Search(query, null, candidates, StableOrder, doDocScores: true, doMaxScore: false);
+        var matches = searcher.Search(
+            query, null, options.CandidateCount, StableOrder, doDocScores: true, doMaxScore: false);
         bool capped = matches.TotalHits > options.CandidateCount;
 
         if (mediaKind is not null)
@@ -138,18 +138,19 @@ public sealed class SearchService : ISearchService
             return Response(returned, returned.Length, capped || media.Count > returned.Length);
         }
 
+        var ranked = reranker.Rerank(searcher, matches.ScoreDocs, cancellationToken);
         var terms = parsed.TextClauses(excluded: false)
             .SelectMany(clause => TextAnalysis.Terms(analyzer, clause.Value))
             .ToHashSet(StringComparer.Ordinal);
         var hits = new List<SearchHit>();
-        foreach (var match in matches.ScoreDocs.Skip((request.Page - 1) * options.PageSize))
+        foreach (var candidate in ranked.Skip((request.Page - 1) * options.PageSize).Take(options.PageSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var document = searcher.Doc(match.Doc, WebFields);
+            var document = searcher.Doc(candidate.DocId, WebFields);
             string url = document.Get(IndexFields.Url);
             hits.Add(new WebHit(document.Get(IndexFields.Title), url, DisplayUrl(url),
                 WebUrl(document.Get(IndexFields.Favicon)), snippets.Generate(document.Get(IndexFields.Body), terms),
-                match.Score, LocalSource));
+                candidate.Score, LocalSource));
         }
 
         return Response(hits, Math.Min(matches.TotalHits, options.CandidateCount), capped);
