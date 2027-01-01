@@ -73,6 +73,21 @@ public sealed class ConfigurationOptionsTests
     }
 
     [Fact]
+    public void IndexingOptionsRejectInvalidPageRankSettings()
+    {
+        var options = new IndexingOptions
+        {
+            PageRankInterval = TimeSpan.Zero,
+            PageRankDampingFactor = 1.0,
+            PageRankMaxIterations = 0,
+            PageRankConvergenceTolerance = 0,
+            PageRankMinimumScoreDelta = -0.1,
+        };
+
+        Assert.Equal(5, options.Validate().Count());
+    }
+
+    [Fact]
     public void CrawlingOptionsRejectPerHostConcurrencyAboveGlobalConcurrency()
     {
         var options = new CrawlingOptions
@@ -115,6 +130,21 @@ public sealed class ConfigurationOptionsTests
         };
 
         Assert.Equal(7, options.Validate().Count());
+    }
+
+    [Fact]
+    public void SearchOptionsRejectInvalidRankingWeightsAndHalfLife()
+    {
+        var options = new SearchOptions
+        {
+            TextWeight = 0,
+            AuthorityWeight = 0,
+            FreshnessWeight = 0,
+            FreshnessHalfLifeDays = 0,
+        };
+
+        Assert.Contains("Search ranking weights must sum to a positive value.", options.Validate());
+        Assert.Contains("Search:FreshnessHalfLifeDays must be finite and greater than zero.", options.Validate());
     }
 
     [Theory]

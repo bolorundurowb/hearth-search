@@ -12,6 +12,7 @@ Start with the [setup instructions](../README.md#development) to build the solut
 | Schedule visits, enforce host limits and extract pages | [Crawling and recovery](features/crawling-frontier-fetching-extraction.md) |
 | Monitor indexing or rebuild a lost index | [Lucene.NET schema and recovery](features/lucene-index-schema.md) |
 | Write queries and interpret results | [Local search](features/local-search.md) |
+| Compute PageRank authority and tune reranking | [Authority and freshness reranking](features/authority-and-freshness-reranking.md) |
 
 ## Design and research
 

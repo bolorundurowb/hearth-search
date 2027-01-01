@@ -19,6 +19,31 @@ public sealed class IndexingOptions : IValidatableOptions
     /// </summary>
     public TimeSpan CommitInterval { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How often the background worker recomputes PageRank authority scores.
+    /// </summary>
+    public TimeSpan PageRankInterval { get; set; } = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Damping factor used for PageRank computation.
+    /// </summary>
+    public double PageRankDampingFactor { get; set; } = 0.85;
+
+    /// <summary>
+    /// Maximum number of power iterations per PageRank computation.
+    /// </summary>
+    public int PageRankMaxIterations { get; set; } = 50;
+
+    /// <summary>
+    /// L1 convergence tolerance for PageRank power iteration.
+    /// </summary>
+    public double PageRankConvergenceTolerance { get; set; } = 1e-6;
+
+    /// <summary>
+    /// Minimum normalized authority score change required to enqueue a document for reindexing.
+    /// </summary>
+    public double PageRankMinimumScoreDelta { get; set; } = 1e-4;
+
     public IEnumerable<string> Validate()
     {
         if (string.IsNullOrWhiteSpace(Path))
@@ -34,6 +59,31 @@ public sealed class IndexingOptions : IValidatableOptions
         if (CommitInterval <= TimeSpan.Zero)
         {
             yield return "Indexing:CommitInterval must be greater than zero.";
+        }
+
+        if (PageRankInterval <= TimeSpan.Zero)
+        {
+            yield return "Indexing:PageRankInterval must be greater than zero.";
+        }
+
+        if (!double.IsFinite(PageRankDampingFactor) || PageRankDampingFactor is <= 0 or >= 1)
+        {
+            yield return "Indexing:PageRankDampingFactor must be between 0 and 1 (exclusive).";
+        }
+
+        if (PageRankMaxIterations < 1)
+        {
+            yield return "Indexing:PageRankMaxIterations must be at least 1.";
+        }
+
+        if (!double.IsFinite(PageRankConvergenceTolerance) || PageRankConvergenceTolerance <= 0)
+        {
+            yield return "Indexing:PageRankConvergenceTolerance must be finite and greater than zero.";
+        }
+
+        if (!double.IsFinite(PageRankMinimumScoreDelta) || PageRankMinimumScoreDelta < 0)
+        {
+            yield return "Indexing:PageRankMinimumScoreDelta must be finite and non-negative.";
         }
     }
 }

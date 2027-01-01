@@ -49,6 +49,26 @@ public sealed class SearchOptions : IValidatableOptions
     /// </summary>
     public string[] SafeSearchBlockedHosts { get; set; } = [];
 
+    /// <summary>
+    /// Weight applied to the normalized BM25 text score during reranking.
+    /// </summary>
+    public double TextWeight { get; set; } = 0.70;
+
+    /// <summary>
+    /// Weight applied to the normalized PageRank authority score during reranking.
+    /// </summary>
+    public double AuthorityWeight { get; set; } = 0.20;
+
+    /// <summary>
+    /// Weight applied to the normalized freshness score during reranking.
+    /// </summary>
+    public double FreshnessWeight { get; set; } = 0.10;
+
+    /// <summary>
+    /// Half-life in days used to decay document freshness scores.
+    /// </summary>
+    public double FreshnessHalfLifeDays { get; set; } = 30.0;
+
     public IEnumerable<string> Validate()
     {
         if (CandidateCount < 1)
@@ -104,6 +124,32 @@ public sealed class SearchOptions : IValidatableOptions
         if (SafeSearchBlockedHosts.Any(host => Uri.CheckHostName(host) == UriHostNameType.Unknown))
         {
             yield return "Search:SafeSearchBlockedHosts must contain only host names.";
+        }
+
+        if (!double.IsFinite(TextWeight) || TextWeight < 0)
+        {
+            yield return "Search:TextWeight must be finite and non-negative.";
+        }
+
+        if (!double.IsFinite(AuthorityWeight) || AuthorityWeight < 0)
+        {
+            yield return "Search:AuthorityWeight must be finite and non-negative.";
+        }
+
+        if (!double.IsFinite(FreshnessWeight) || FreshnessWeight < 0)
+        {
+            yield return "Search:FreshnessWeight must be finite and non-negative.";
+        }
+
+        if (double.IsFinite(TextWeight) && double.IsFinite(AuthorityWeight) && double.IsFinite(FreshnessWeight) &&
+            TextWeight + AuthorityWeight + FreshnessWeight <= 0)
+        {
+            yield return "Search ranking weights must sum to a positive value.";
+        }
+
+        if (!double.IsFinite(FreshnessHalfLifeDays) || FreshnessHalfLifeDays <= 0)
+        {
+            yield return "Search:FreshnessHalfLifeDays must be finite and greater than zero.";
         }
     }
 }

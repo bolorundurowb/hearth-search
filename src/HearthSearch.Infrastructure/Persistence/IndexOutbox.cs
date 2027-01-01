@@ -21,13 +21,17 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
             if (pending == 0)
                 return new IndexBatch(pending, checkpoint, changes);
 
+            long authorityGeneration = Scalar(connection, "SELECT COALESCE(MAX(generation),0) FROM search_authority");
             using var command = DatabaseConnection.Command(connection, """
                 SELECT c.id, c.document_id, c.document_version, c.operation,
                     (SELECT MAX(document_version) FROM index_changes WHERE document_id = c.document_id),
-                    d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at
-                FROM index_changes c LEFT JOIN documents d ON d.id = c.document_id
+                    d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at,
+                    COALESCE(a.score, 0.0)
+                FROM index_changes c
+                LEFT JOIN documents d ON d.id = c.document_id
+                LEFT JOIN search_authority a ON a.document_id = c.document_id AND a.generation = $authorityGeneration
                 WHERE c.processed_at IS NULL AND c.id > $after AND c.id <= $through ORDER BY c.id LIMIT $limit
-                """, ("$limit", options.BatchSize), ("$after", after), ("$through", through));
+                """, ("$limit", options.BatchSize), ("$after", after), ("$through", through), ("$authorityGeneration", authorityGeneration));
             using var row = command.ExecuteReader();
             long bytes = 0;
             while (row.Read())
@@ -66,13 +70,17 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
     public Task<List<IndexedDocument>> ScanAsync(string after, string through, CancellationToken token) =>
         queue.ExecuteAsync(() => DatabaseTransaction.Write(options.Path, connection =>
         {
+            long authorityGeneration = Scalar(connection, "SELECT COALESCE(MAX(generation),0) FROM search_authority");
             using var command = DatabaseConnection.Command(connection, """
-                SELECT d.id, d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at
-                FROM documents d WHERE d.id > $after AND d.id <= $through AND NOT EXISTS (
+                SELECT d.id, d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at,
+                    COALESCE(a.score, 0.0)
+                FROM documents d
+                LEFT JOIN search_authority a ON a.document_id = d.id AND a.generation = $authorityGeneration
+                WHERE d.id > $after AND d.id <= $through AND NOT EXISTS (
                     SELECT 1 FROM index_changes c WHERE c.document_id = d.id
                     AND c.operation = 'delete' AND c.document_version >= d.version)
                 ORDER BY d.id LIMIT $limit
-                """, ("$after", after), ("$through", through), ("$limit", options.BatchSize));
+                """, ("$after", after), ("$through", through), ("$limit", options.BatchSize), ("$authorityGeneration", authorityGeneration));
             using var row = command.ExecuteReader();
             var documents = new List<IndexedDocument>();
             long bytes = 0;
@@ -102,7 +110,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
     {
         var metadata = row.IsDBNull(offset + 3) ? null : JsonSerializer.Deserialize<PageMetadata>(row.GetString(offset + 3));
         return new(id, version, row.GetString(offset), row.GetString(offset + 1), row.GetString(offset + 2),
-            metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(offset + 4), 0, []);
+            metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(offset + 4), row.GetDouble(offset + 5), []);
     }
 
     private static long Scalar(DbConnection connection, string sql)

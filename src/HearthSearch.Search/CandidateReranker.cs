@@ -1,0 +1,73 @@
+using HearthSearch.Core.Configuration;
+using HearthSearch.Core.Indexing;
+using Lucene.Net.Search;
+
+namespace HearthSearch.Search;
+
+internal readonly record struct RankedCandidate(int DocId, string Id, double Score);
+
+/// <summary>
+/// Reranks a bounded BM25 candidate set using normalized text relevance, authority and freshness.
+/// </summary>
+internal sealed class CandidateReranker(SearchOptions options, TimeProvider timeProvider)
+{
+    private const double MillisecondsPerDay = 86_400_000.0;
+    private static readonly HashSet<string> RankFields = [IndexFields.Id, IndexFields.Authority, IndexFields.UpdatedAt];
+
+    public IReadOnlyList<RankedCandidate> Rerank(
+        IndexSearcher searcher,
+        ScoreDoc[] candidates,
+        CancellationToken cancellationToken)
+    {
+        if (candidates.Length == 0)
+            return [];
+
+        double maxBm25 = 0.0;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (candidates[i].Score > maxBm25)
+                maxBm25 = candidates[i].Score;
+        }
+
+        long nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        double totalWeight = options.TextWeight + options.AuthorityWeight + options.FreshnessWeight;
+        double decayRate = Math.Log(2.0) / options.FreshnessHalfLifeDays;
+
+        var ranked = new RankedCandidate[candidates.Length];
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var hit = candidates[i];
+            var document = searcher.Doc(hit.Doc, RankFields);
+
+            string id = document.Get(IndexFields.Id);
+            double normText = maxBm25 > 0.0 ? Math.Clamp(hit.Score / maxBm25, 0.0, 1.0) : 0.0;
+            double authority = Math.Clamp(document.GetField(IndexFields.Authority)?.GetDoubleValue() ?? 0.0, 0.0, 1.0);
+            long updatedAt = document.GetField(IndexFields.UpdatedAt)?.GetInt64Value() ?? 0L;
+            double freshness = ComputeFreshness(updatedAt, nowMs, decayRate);
+
+            double combined = (options.TextWeight * normText +
+                options.AuthorityWeight * authority +
+                options.FreshnessWeight * freshness) / totalWeight;
+
+            ranked[i] = new RankedCandidate(hit.Doc, id, combined);
+        }
+
+        Array.Sort(ranked, static (left, right) =>
+        {
+            int scoreOrder = right.Score.CompareTo(left.Score);
+            return scoreOrder != 0 ? scoreOrder : string.CompareOrdinal(left.Id, right.Id);
+        });
+
+        return ranked;
+    }
+
+    internal static double ComputeFreshness(long updatedAtMs, long nowMs, double decayRate)
+    {
+        if (updatedAtMs <= 0)
+            return 0.0;
+
+        double ageDays = Math.Max(0.0, (nowMs - updatedAtMs) / MillisecondsPerDay);
+        return Math.Exp(-decayRate * ageDays);
+    }
+}
