@@ -20,17 +20,18 @@ Schema and analyzer version 1 are persisted in Lucene commit metadata. A directo
 | media_kind | Multi-valued exact lowercase kind | |
 | media_url | Multi-valued exact URL | |
 | media_text | Multi-valued analyzed media title and alt text | |
-| media_metadata | | JSON per media item (kind, URL, title, alt text, dimensions) |
+| media_metadata | | JSON per media item (kind, URL, title, alt text, dimensions, optional thumbnail URL and duration) |
+| favicon | | Optional favicon URL |
 | authority | Double range, double doc values | Nonnegative finite authority score |
 | updated_at | Int64 range, numeric doc values | Unix-millisecond update timestamp |
 
-Text fields use StandardAnalyzer with an empty stop-word set to preserve phrase terms across languages. Exact fields use keyword analysis and index their original normalized values as single terms. Both writer and each acquired searcher use explicit BM25Similarity with the Lucene defaults. The schema defines query-time weights of 3 for title, 2 for headings and 1 for body for the subsequent retrieval implementation. Media fields are document-scoped; item-level matching and SafeSearch are planned with media retrieval.
+Text fields use StandardAnalyzer with an empty stop-word set to preserve phrase terms across languages. Exact fields use keyword analysis and index their original normalized values as single terms. Both writer and each acquired searcher use explicit BM25Similarity with the Lucene defaults. Query-time field weights, item-level media matching and SafeSearch are described in [local search](local-search.md). Field names are defined in Core so that Search can use them without depending on Indexing.
 
 ## Lifecycle and integration
 
 The API registers one lazily constructed LuceneIndex singleton using IndexingOptions.Path (default data/index). The index opens an FSDirectory and owns a long-lived IndexWriter, analyzer and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
 
-Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. Callers materialize results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
+Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. An overload also supplies the snapshot generation, which increases when a refresh publishes changes and is used to invalidate cached responses. It is not stable across restarts. Callers materialize results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
 
 These are low-level indexing and search primitives. The durable outbox worker will enforce stale-version rejection, commit checkpoints and replay. Independent scheduled refresh/commit, bounded query admission, full generation switching, rebuild, endpoints and readiness checks are subsequent issues.
 

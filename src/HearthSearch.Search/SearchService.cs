@@ -1,0 +1,187 @@
+using System.Diagnostics;
+using HearthSearch.Core.Configuration;
+using HearthSearch.Core.Diagnostics;
+using HearthSearch.Core.Indexing;
+using HearthSearch.Core.Search;
+using Lucene.Net.Analysis;
+using Lucene.Net.Search;
+
+namespace HearthSearch.Search;
+
+public sealed class SearchService : ISearchService
+{
+    internal const string LocalSource = "local";
+    private const int MaximumPage = 100;
+
+    // Document IDs break ties, so the order does not depend on how Lucene lays out its segments.
+    internal static readonly Sort StableOrder = new(
+        SortField.FIELD_SCORE, new SortField(IndexFields.Id, SortFieldType.STRING));
+
+    private static readonly HashSet<string> WebFields =
+        [IndexFields.Title, IndexFields.Url, IndexFields.Body, IndexFields.Favicon];
+
+    private readonly ISearcherSource source;
+    private readonly SearchOptions options;
+    private readonly Analyzer analyzer;
+    private readonly SearchQueryBuilder queryBuilder;
+    private readonly SnippetGenerator snippets;
+    private readonly SpellingSuggester spelling;
+    private readonly AutocompleteProvider autocomplete;
+    private readonly MediaRetriever mediaRetriever;
+    private readonly QueryCache cache;
+    private readonly QueryHistory history = new();
+    private readonly SemaphoreSlim queryGate;
+
+    public SearchService(ISearcherSource source, SearchOptions options, TimeProvider timeProvider)
+    {
+        var errors = options.Validate().ToArray();
+        if (errors.Length > 0)
+            throw new ArgumentException(string.Join(" ", errors), nameof(options));
+
+        this.source = source;
+        this.options = options;
+        analyzer = source.Analyzer;
+        var safeSearch = new SafeSearchPolicy(analyzer, options);
+        queryBuilder = new SearchQueryBuilder(analyzer, safeSearch);
+        snippets = new SnippetGenerator(analyzer);
+        spelling = new SpellingSuggester(analyzer, safeSearch);
+        autocomplete = new AutocompleteProvider(analyzer, safeSearch);
+        mediaRetriever = new MediaRetriever(analyzer, safeSearch);
+        cache = new QueryCache(options.CacheCapacity, options.CacheDuration, timeProvider);
+        queryGate = new SemaphoreSlim(options.MaximumConcurrentQueries);
+    }
+
+    public async Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+    {
+        ValidateLength(request.Query);
+        if (string.IsNullOrWhiteSpace(request.Query))
+            throw new ArgumentException("A query is required.", nameof(request));
+        if (request.Page is < 1 or > MaximumPage)
+            throw new ArgumentException($"Page must be between 1 and {MaximumPage}.", nameof(request));
+        if (!Enum.IsDefined(request.Type))
+            throw new ArgumentException("The search type is not supported.", nameof(request));
+
+        long started = Stopwatch.GetTimestamp();
+        using var activity = HearthSearchTelemetry.ActivitySource.StartActivity("search.query");
+        var query = ParsedQuery.Parse(request.Query);
+        int page = request.Type == SearchType.Web ? request.Page : 1;
+        var key = new QueryCacheKey(query.ToString(), request.Type, page, request.SafeSearch,
+            request.Language?.Trim().ToLowerInvariant(), request.PrivacyScope, LocalSource);
+
+        var response = await RunAsync(() => source.Search((searcher, generation) =>
+        {
+            if (cache.TryGet(generation, key, out var cached))
+                return cached with { Cached = true };
+            var computed = Execute(searcher, generation, request with { Page = page }, query, cancellationToken);
+            cache.Set(generation, key, computed);
+            return computed;
+        }, cancellationToken), cancellationToken).ConfigureAwait(false);
+
+        if (request.PrivacyScope is not null && page == 1 && response.Total > 0)
+            history.Record(request.PrivacyScope, key.Query);
+
+        activity?.SetTag("search.type", request.Type.ToString());
+        activity?.SetTag("search.cached", response.Cached);
+        return response with
+        {
+            Query = request.Query,
+            TookMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+        };
+    }
+
+    public async Task<IReadOnlyList<string>> SuggestAsync(SuggestionRequest request, CancellationToken cancellationToken)
+    {
+        ValidateLength(request.Query);
+        string prefix = request.Query.TrimStart();
+        if (prefix.Length == 0)
+            return [];
+
+        var recent = history.Find(request.PrivacyScope, prefix);
+        return await RunAsync(() => source.Search(
+            (searcher, _) => autocomplete.Suggest(searcher, prefix, recent, request.SafeSearch, cancellationToken),
+            cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static string? WebUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? url
+            : null;
+
+    private SearchResponse Execute(
+        IndexSearcher searcher, long generation, SearchRequest request, ParsedQuery parsed, CancellationToken cancellationToken)
+    {
+        string? mediaKind = request.Type switch
+        {
+            SearchType.Images => IndexFields.ImageKind,
+            SearchType.Videos => IndexFields.VideoKind,
+            _ => null,
+        };
+
+        string? didYouMean = spelling.Suggest(searcher.IndexReader, parsed, request.SafeSearch, cancellationToken);
+        var query = queryBuilder.Build(parsed, mediaKind, request.SafeSearch, request.Language);
+        if (query is null)
+            return Response([], 0, false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        int candidates = mediaKind is null
+            ? (int)Math.Min((long)request.Page * options.PageSize, options.CandidateCount)
+            : options.CandidateCount;
+        var matches = searcher.Search(query, null, candidates, StableOrder, doDocScores: true, doMaxScore: false);
+        bool capped = matches.TotalHits > options.CandidateCount;
+
+        if (mediaKind is not null)
+        {
+            var media = mediaRetriever.Retrieve(
+                searcher, matches.ScoreDocs, parsed, mediaKind, request.SafeSearch, cancellationToken);
+            var returned = media.Take(options.MediaResultLimit).ToArray();
+            return Response(returned, returned.Length, capped || media.Count > returned.Length);
+        }
+
+        var terms = parsed.TextClauses(excluded: false)
+            .SelectMany(clause => TextAnalysis.Terms(analyzer, clause.Value))
+            .ToHashSet(StringComparer.Ordinal);
+        var hits = new List<SearchHit>();
+        foreach (var match in matches.ScoreDocs.Skip((request.Page - 1) * options.PageSize))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var document = searcher.Doc(match.Doc, WebFields);
+            string url = document.Get(IndexFields.Url);
+            hits.Add(new WebHit(document.Get(IndexFields.Title), url, DisplayUrl(url),
+                WebUrl(document.Get(IndexFields.Favicon)), snippets.Generate(document.Get(IndexFields.Body), terms),
+                match.Score, LocalSource));
+        }
+
+        return Response(hits, Math.Min(matches.TotalHits, options.CandidateCount), capped);
+
+        SearchResponse Response(IReadOnlyList<SearchHit> results, int total, bool totalIsCapped) => new(
+            request.Query, request.Type, request.Page, mediaKind is null ? options.PageSize : results.Count,
+            total, totalIsCapped, results, didYouMean, generation, Cached: false, TookMs: 0);
+    }
+
+    private async Task<TResult> RunAsync<TResult>(Func<TResult> query, CancellationToken cancellationToken)
+    {
+        await queryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(query, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            queryGate.Release();
+        }
+    }
+
+    private void ValidateLength(string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.Length > options.MaximumQueryLength)
+            throw new ArgumentException($"The query must not exceed {options.MaximumQueryLength} characters.", nameof(query));
+    }
+
+    private static string DisplayUrl(string url)
+    {
+        var uri = new Uri(url);
+        return uri.Authority + uri.AbsolutePath.TrimEnd('/');
+    }
+}

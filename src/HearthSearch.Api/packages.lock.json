@@ -142,7 +142,8 @@
       "hearthsearch.search": {
         "type": "Project",
         "dependencies": {
-          "HearthSearch.Core": "[1.0.0, )"
+          "HearthSearch.Core": "[1.0.0, )",
+          "Lucene.Net": "[4.8.0-beta00018, 4.8.0-beta00018]"
         }
       }
     }

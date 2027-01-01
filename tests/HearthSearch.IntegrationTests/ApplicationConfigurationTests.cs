@@ -2,6 +2,7 @@ using HearthSearch.Api;
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Diagnostics;
 using HearthSearch.Core.Persistence;
+using HearthSearch.Core.Search;
 using HearthSearch.Indexing.Lucene;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -39,6 +40,9 @@ public sealed class ApplicationConfigurationTests : IDisposable
         var index = app.Services.GetRequiredService<LuceneIndex>();
         Assert.Same(index, app.Services.GetRequiredService<LuceneIndex>());
         Assert.True(Directory.Exists(Path.Combine(directory, "index")));
+        var results = await app.Services.GetRequiredService<ISearchService>()
+            .SearchAsync(new SearchRequest("hearth"), timeout.Token);
+        Assert.Empty(results.Results);
         Assert.Equal(500, search.CandidateCount);
         Assert.Equal(25, search.PageSize);
         Assert.Equal(new TelemetryOptions().ServiceName, telemetry.ServiceName);
