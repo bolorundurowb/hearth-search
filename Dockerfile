@@ -49,16 +49,16 @@ RUN apt-get update \
 
 COPY --from=dotnet-build --chown=app:app /app/publish ./
 
-ENV ASPNETCORE_HTTP_PORTS=8080 \
+ENV ASPNETCORE_HTTP_PORTS=4327 \
     Database__Path=/data/db/hearth.db \
     Indexing__Path=/data/index
 
-EXPOSE 8080
+EXPOSE 4327
 VOLUME ["/data"]
 
 USER app
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD ["curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+    CMD ["curl", "-fsS", "http://127.0.0.1:4327/health/ready"]
 
 ENTRYPOINT ["dotnet", "HearthSearch.Api.dll"]

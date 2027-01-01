@@ -14,7 +14,7 @@ One process serves the interface, the API, the crawler and the index worker. It 
 ```sh
 cd publish
 Database__Path=/data/db/hearth.db Indexing__Path=/data/index \
-  dotnet HearthSearch.Api.dll --urls http://127.0.0.1:8080
+  dotnet HearthSearch.Api.dll --urls http://127.0.0.1:4327
 ```
 
 Check `GET /health/live` and `GET /health/ready`, then follow `GET /api/index/status` until `pending` approaches zero.

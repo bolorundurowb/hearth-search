@@ -5,7 +5,7 @@ IMAGE="${1:?Usage: $0 <image> [upgrade-image]}"
 UPGRADE_IMAGE="${2:-$IMAGE}"
 CONTAINER_NAME="hearth-smoke-$$"
 VOLUME_NAME="hearth-smoke-data-$$"
-HOST_PORT="${HEARTH_SMOKE_PORT:-18080}"
+HOST_PORT="${HEARTH_SMOKE_PORT:-14327}"
 
 cleanup() {
   docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
@@ -48,7 +48,7 @@ echo "=== 3. Start container with persistent volume ==="
 docker volume create "$VOLUME_NAME" >/dev/null
 docker run -d \
   --name "$CONTAINER_NAME" \
-  -p "127.0.0.1:${HOST_PORT}:8080" \
+  -p "127.0.0.1:${HOST_PORT}:4327" \
   -v "${VOLUME_NAME}:/data" \
   "$IMAGE" >/dev/null
 
@@ -85,7 +85,7 @@ docker rm "$CONTAINER_NAME" >/dev/null
 echo "=== 7. Verify volume persistence across container recreation / upgrade ==="
 docker run -d \
   --name "$CONTAINER_NAME" \
-  -p "127.0.0.1:${HOST_PORT}:8080" \
+  -p "127.0.0.1:${HOST_PORT}:4327" \
   -v "${VOLUME_NAME}:/data" \
   "$UPGRADE_IMAGE" >/dev/null
 

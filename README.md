@@ -41,7 +41,7 @@ The solution has six application projects under `src/` and separate unit, integr
 Start the API locally.
 
 ```sh
-dotnet run --project src/HearthSearch.Api -- --urls http://localhost:8080
+dotnet run --project src/HearthSearch.Api -- --urls http://localhost:4327
 ```
 
 The host applies database migrations before it accepts requests. Check [health and readiness](docs/features/solution-scaffold.md) at `GET /health/live` and `GET /health/ready`. Use `GET /api/index/status` to follow indexing and rebuilds. The console logs each event as a line of JSON and includes its scope.

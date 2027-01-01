@@ -12,15 +12,15 @@ The root `Dockerfile` builds a single OCI image in three stages:
 
 Runtime behaviour:
 
-- Runs as the unprivileged `app` user (non-root) and listens on port `8080` (`ASPNETCORE_HTTP_PORTS=8080`).
+- Runs as the unprivileged `app` user (non-root) and listens on port `4327` (`ASPNETCORE_HTTP_PORTS=4327`).
 - Uses an exec-form entrypoint (`ENTRYPOINT ["dotnet", "HearthSearch.Api.dll"]`) so `SIGTERM` triggers graceful shutdown, flushing durable index changes and releasing crawl leases.
 - Persists the embedded Turso database under `/data/db/hearth.db` and the Lucene.NET index under `/data/index`, with `/data` declared as a volume owned by `app:app`.
-- Includes `curl` for the container `HEALTHCHECK`, probing `http://127.0.0.1:8080/health/ready`.
+- Includes `curl` for the container `HEALTHCHECK`, probing `http://127.0.0.1:4327/health/ready`.
 - Includes `/app/LICENSE` and `/app/wwwroot/notices.txt`. Source files, tests, local databases and credentials are excluded via `.dockerignore`.
 
 ## Docker Compose deployment
 
-The root `compose.yaml` starts Hearth Search with a named persistent volume (`hearth-data`) mounted at `/data`, port `8080` exposed and a 30-second `stop_grace_period`.
+The root `compose.yaml` starts Hearth Search with a named persistent volume (`hearth-data`) mounted at `/data`, port `4327` exposed and a 30-second `stop_grace_period`.
 
 ```sh
 docker compose up -d

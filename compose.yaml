@@ -5,9 +5,9 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8080:8080"
+      - "4327:4327"
     environment:
-      ASPNETCORE_HTTP_PORTS: "8080"
+      ASPNETCORE_HTTP_PORTS: "4327"
       Database__Path: /data/db/hearth.db
       Indexing__Path: /data/index
     volumes:
