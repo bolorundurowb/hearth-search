@@ -22,6 +22,12 @@ public sealed class AsyncCrawlFrontier : ICrawlFrontier, IAsyncDisposable
         worker = new DatabaseWorkerQueue(1, database.QueueCapacity);
     }
 
+    public Task<FetchRequest> PrepareAsync(CrawlLease lease, CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.Prepare(lease, token), token);
+
+    public Task<bool> SaveAsync(CrawlLease lease, FetchResult result, ExtractedPage? page, CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.Save(lease, result, page, token), token);
+
     public Task<CrawlJob> CreateJobAsync(
         string jobId, CrawlJobDefinition definition, CancellationToken cancellationToken)
     {

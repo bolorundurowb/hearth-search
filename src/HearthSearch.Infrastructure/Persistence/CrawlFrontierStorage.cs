@@ -6,7 +6,7 @@ using HearthSearch.Core.Crawling;
 namespace HearthSearch.Infrastructure.Persistence;
 
 // Invoke on one dedicated database worker. The host rotation is not thread-safe.
-internal sealed class CrawlFrontierStorage(string path, CrawlingOptions options, TimeProvider timeProvider)
+internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions options, TimeProvider timeProvider)
     : IDisposable
 {
     internal const int MaximumUrlLength = 2048;

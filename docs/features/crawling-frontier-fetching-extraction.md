@@ -27,9 +27,17 @@ Implements [issue 8](https://github.com/bolorundurowb/hearth-search/issues/8), [
 - **Exact and near-duplicate hashing:** `ContentHasher` computes SHA-256 over whitespace-normalized text for exact deduplication and a 64-bit SimHash over word tokens and 3-word shingles with Hamming-distance comparison for near-duplicate detection.
 - **AngleSharp extraction:** `AngleSharpPageExtractor` uses `AngleSharp` 1.11.4 (MIT) to extract canonical URL, title, language, description, favicon, headings, list items, deduplicated outbound links, images, videos and cleaned body text (excluding `script`, `style`, `noscript`, `template` and `svg`).
 
+## Continuous crawling
+
+The API starts CrawlWorker after migration. GlobalFetchConcurrency caps outstanding attempts through persistence. BoundedStageCapacity limits queued responses and ParseWorkers limits concurrent UTF-8 HTML extraction. The worker renews leases halfway through LeaseDuration. Shutdown stops admission, releases cancelled fetches and drains accepted pages. Interrupted leases recover on expiry.
+
+The frontier writer verifies the token and commits the document, metadata, links, media, outbox event, in-scope discoveries and next due time together. Successful URLs return to pending after RefreshInterval (30 days by default), so continuous jobs remain running until paused or cancelled. A 304 advances fetched_at without a new version. Rate limits use the longer of Retry-After and frontier backoff.
+
+Restart tests cover expired tokens, malformed HTML, conditional refresh and media persistence. A scripted fetcher exercises a 429 followed by success. Destination tests cover explicit internal host exceptions and redirect restrictions.
+
 ## Verification
 
 - `dotnet restore HearthSearch.slnx --locked-mode`
-- `pwsh -NoProfile -File scripts/check-dependency-licenses.ps1` (44 locked NuGet package versions verified)
+- `pwsh -NoProfile -File scripts/check-dependency-licenses.ps1` (48 locked NuGet package versions verified)
 - `dotnet build HearthSearch.slnx --configuration Release --no-restore`
-- `dotnet test --solution HearthSearch.slnx --configuration Release --no-build --no-restore` (73 unit and integration tests passed)
+- `dotnet test --solution HearthSearch.slnx --configuration Release --no-build --no-restore` (81 unit and integration tests passed)
