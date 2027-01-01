@@ -23,11 +23,11 @@ public sealed class DatabaseSchemaTests : IDisposable
             names.Add(reader.GetString(0));
 
         foreach (string table in new[] { "documents", "crawl_frontier", "crawl_jobs", "links",
-            "media", "index_changes", "search_authority", "result_reports", "query_events", "schema_migrations" })
+            "crawl_activity", "crawl_failures", "media", "index_changes", "search_authority", "result_reports", "query_events", "schema_migrations" })
             Assert.Contains(table, names);
         reader.Close();
         command.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(4L, Convert.ToInt64(command.ExecuteScalar()));
+        Assert.Equal(5L, Convert.ToInt64(command.ExecuteScalar()));
     }
 
     [Fact]
@@ -40,6 +40,8 @@ public sealed class DatabaseSchemaTests : IDisposable
             foreach (string statement in new[]
             {
                 "DROP TABLE result_reports",
+                "DROP TABLE crawl_failures",
+                "DROP TABLE crawl_activity",
                 "DELETE FROM schema_migrations WHERE id >= 2",
                 "DROP INDEX frontier_host",
                 "ALTER TABLE crawl_jobs DROP COLUMN accepted_urls",
@@ -66,7 +68,7 @@ public sealed class DatabaseSchemaTests : IDisposable
         query.CommandText = "SELECT group_concat(id || document_id || document_version || operation || COALESCE(processed_at, '-'), ' ') FROM index_changes";
         Assert.Equal("3a1upsert100 7b2delete- 8c1upsert-", query.ExecuteScalar());
         query.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(4L, Convert.ToInt64(query.ExecuteScalar()));
+        Assert.Equal(5L, Convert.ToInt64(query.ExecuteScalar()));
     }
 
     [Fact]

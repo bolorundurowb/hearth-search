@@ -15,7 +15,9 @@ namespace HearthSearch.Api;
 
 public static class BrowserEndpoints
 {
-    public sealed record CrawlInput(string Seed, int MaximumPages = 100, int MaximumDepth = 3);
+    public sealed record CrawlInput(string Seed, int MaximumPages = 100, int MaximumDepth = 3,
+        int? IntervalHours = null, bool IncludeSubdomains = false, string[]? Exclusions = null,
+        DateTimeOffset? NextVisit = null, string? Sample = null);
     public sealed record IndexInput(string Action);
     public sealed record ClickInput(int Rank);
 
@@ -85,22 +87,23 @@ public static class BrowserEndpoints
         api.MapGet("/index/status", (IndexWorker worker) => worker.Status);
         var admin = api.MapGroup("").AddEndpointFilter((context, next) =>
         {
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
             var auth = context.HttpContext.Request.Headers.Authorization.ToString();
             return options.AdminToken != null && CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + options.AdminToken))
                 ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
         });
         if (options.AdminToken != null) ReportEndpoints.Map(api, admin);
+        CrawlManagementEndpoints.Map(admin);
         admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, ICrawlFrontier frontier,
             IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
         {
-            if (string.IsNullOrWhiteSpace(input.Seed) || input.Seed.Length > 2048 ||
-                input.MaximumPages is < 1 or > 100000 || input.MaximumDepth is < 0 or > 20 ||
-                !Uri.TryCreate(input.Seed, UriKind.Absolute, out var raw) || raw.UserInfo.Length > 0 ||
-                normalizer.Normalize(input.Seed) is not { } seed || seed.AbsoluteUri.Length > 2048 || !(await validator.ValidateAsync(seed, token)).IsAllowed)
+            if (CrawlManagementEndpoints.Definition(input, normalizer) is not { } definition ||
+                !(await validator.ValidateAsync(definition.Seeds[0], token)).IsAllowed)
                 return Results.BadRequest();
-            var job = await frontier.CreateJobAsync(Guid.NewGuid().ToString("N"),
-                new([seed], CrawlScope.SeedHosts, new(input.MaximumPages, input.MaximumDepth)), token);
+            string id = Guid.NewGuid().ToString("N");
+            var job = await frontier.CreateJobAsync(id, definition, token);
+            if (job.Id != id) return Results.Ok(job);
             return Results.Accepted("/api/crawl/" + job.Id, job);
         });
         admin.MapGet("/crawl/{id}", async Task<IResult> (string id, ICrawlFrontier frontier, CancellationToken token) =>

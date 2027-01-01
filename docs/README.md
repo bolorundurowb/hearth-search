@@ -12,6 +12,7 @@ Start with the [setup instructions](../README.md#development) to build the solut
 | Start the API and check its health | [Application start-up and health checks](features/solution-scaffold.md) |
 | Set up Turso and verify migration history | [Database schema and migrations](features/database-schema.md) |
 | Save documents or import test data | [Transactional persistence and fixture import](features/transactional-persistence.md) |
+| Set up the first crawl, follow jobs and manage site schedules | [Crawl administration](features/crawl-administration.md) |
 | Schedule visits, enforce host limits and extract pages | [Crawling and recovery](features/crawling-frontier-fetching-extraction.md) |
 | Monitor indexing or rebuild a lost index | [Lucene.NET schema and recovery](features/lucene-index-schema.md) |
 | Search from a browser, manage jobs and configure engines | [Search API and external engines](features/search-api.md) |

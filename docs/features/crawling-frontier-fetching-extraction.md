@@ -2,7 +2,7 @@
 
 The crawler keeps a persistent queue of URLs, called the frontier. It schedules visits by host, checks each destination and saves the extracted content for indexing. The design covers [issue 8](https://github.com/bolorundurowb/hearth-search/issues/8), [issue 9](https://github.com/bolorundurowb/hearth-search/issues/9) and [issue 10](https://github.com/bolorundurowb/hearth-search/issues/10).
 
-The [administration API](search-api.md#administration) schedules single-seed crawls. During extraction, adjacent block elements are separated by whitespace so that minified HTML preserves word boundaries in snippets. Inline formatting retains words split across tags. Existing content picks up this change on re-extraction.
+The [administration API](search-api.md#administration) schedules single-seed crawls. [Crawl administration](crawl-administration.md) describes repeat intervals, excluded paths and failure records. During extraction, adjacent block elements are separated by whitespace so that minified HTML preserves word boundaries in snippets. Inline formatting retains words split across tags. Existing content picks up this change on re-extraction.
 
 ## Durable crawl frontier and job lifecycle
 
@@ -35,7 +35,7 @@ After migration, the API starts `CrawlWorker`. `GlobalFetchConcurrency` limits t
 
 The worker renews each lease halfway through `LeaseDuration`. On shutdown, it stops accepting work, releases cancelled fetches and finishes saving accepted pages. If the process stops unexpectedly, the next worker can reclaim expired leases.
 
-The frontier writer verifies the token and commits the document, metadata, links, media, outbox event, in-scope discoveries and next due time together. Successful URLs return to pending after RefreshInterval (30 days by default), so continuous jobs remain running until paused or cancelled. A 304 advances fetched_at without a new version. Rate limits use the longer of Retry-After and frontier backoff.
+The frontier writer verifies the token and commits the document, metadata, links, media, outbox event, in-scope discoveries and next due time together. Successful URLs return to pending after the site's repeat interval, or after RefreshInterval (30 days by default) when the job has none, so continuous jobs remain running until paused or cancelled. A 304 advances fetched_at without a new version. Rate limits use the longer of Retry-After and frontier backoff.
 
 RecoveryTests kills the API during a fetch and checks that the next process finishes the crawl. It also checks that graceful shutdown leaves no leased URLs and does not count an interrupted attempt. Restart tests cover expired tokens, malformed HTML, conditional refresh and media persistence. A scripted fetcher exercises a 429 followed by success. Destination tests cover explicit internal host exceptions and redirect restrictions.
 

@@ -34,6 +34,7 @@ With the administrator bearer token, use `GET /api/reports`, `POST /api/reports/
 Set `Browser__AdminToken` from a secret store to a high-entropy token of at least 32 characters. Use HTTPS and restrict access to trusted operators. Without this setting all administrative requests fail with 401. Enter the token in the administration view or send `Authorization: Bearer <token>`. The form holds it in memory only.
 
 - POST `/api/crawl` with `{"seed":"https://example.org/","maximumPages":100,"maximumDepth":3}`. The API validates the destination and limits (1–100,000 pages and 0–20 levels), restricts the job to the seed host and returns 202 with the job and its location. Fetch-time destination and robots checks still apply.
+- The crawl endpoint also accepts a repeat interval, subdomain scope, excluded paths and a first visit time. See [crawl administration](crawl-administration.md#api) for these fields and for the job list, progress, preview, schedule, pause and resume endpoints.
 - GET `/api/crawl/{id}` returns the definition, numeric job state and counters. POST `/api/crawl/{id}/cancel` invalidates leases. See [continuous crawling](crawling-frontier-fetching-extraction.md).
 - POST `/api/index` with `{"action":"refresh"}` to request reader refresh or `{"action":"rebuild"}` to queue a durable rebuild. Both return 202. A pending rebuild returns 409. Poll index status for progress. Refresh does not wait for all pending changes to be indexed.
 

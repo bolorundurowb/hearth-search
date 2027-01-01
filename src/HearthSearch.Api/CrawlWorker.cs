@@ -89,7 +89,7 @@ public sealed class CrawlWorker(AsyncCrawlFrontier frontier, ICrawlFetcher fetch
             else
             {
                 bool retry = result.Outcome is FetchOutcome.TransientError or FetchOutcome.RateLimited;
-                await frontier.FailAsync(lease, retry, result.RetryAfter, CancellationToken.None);
+                await frontier.FailAsync(lease, retry, result.RetryAfter, result.Outcome, CancellationToken.None);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)

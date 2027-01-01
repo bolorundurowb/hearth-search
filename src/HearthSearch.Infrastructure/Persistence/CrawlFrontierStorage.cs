@@ -32,6 +32,15 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
             if (ReadJob(connection, jobId) is { } existing)
                 return existing;
 
+            if (definition.Scope.IntervalHours != null)
+            {
+                string? owner = null;
+                Read(connection, """
+                    SELECT j.id FROM crawl_frontier f JOIN crawl_jobs j ON f.job_id = j.id
+                    WHERE f.url = $url AND j.status IN ('running','paused')
+                    """, row => owner = row.GetString(0), ("$url", definition.Seeds[0].AbsoluteUri));
+                if (owner != null) return ReadJob(connection, owner)!;
+            }
             DatabaseConnection.Execute(connection, """
                 INSERT INTO crawl_jobs (id, seed_configuration, scope, limits, status)
                 VALUES ($id, $seeds, $scope, $limits, 'running')
@@ -39,8 +48,11 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
                 ("$seeds", JsonSerializer.Serialize(definition.Seeds.Select(seed => seed.AbsoluteUri))),
                 ("$scope", JsonSerializer.Serialize(definition.Scope)),
                 ("$limits", JsonSerializer.Serialize(definition.Limits)));
+            DatabaseConnection.Execute(connection,
+                "INSERT INTO crawl_activity(job_id,site,started) VALUES ($id,$site,$now)",
+                ("$id", jobId), ("$site", definition.Seeds[0].IdnHost), ("$now", Now));
             AddEntries(connection, jobId, definition,
-                definition.Seeds.Select(seed => new FrontierEntry(seed, 0)), cancellationToken);
+                definition.Seeds.Select(seed => new FrontierEntry(seed, 0, DueAt: definition.Scope.FirstVisit)), cancellationToken);
             CompleteJobIfFinished(connection, jobId);
             return ReadJob(connection, jobId)!;
         }, cancellationToken);
@@ -156,18 +168,20 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
         Write(connection => Finish(connection, lease, "completed"), cancellationToken);
 
     public LeaseFailureResult Fail(
-        CrawlLease lease, bool retryable, TimeSpan? retryAfter, CancellationToken cancellationToken) =>
+        CrawlLease lease, bool retryable, TimeSpan? retryAfter, CancellationToken cancellationToken,
+        FetchOutcome reason = FetchOutcome.TransientError) =>
         Write(connection =>
         {
-            if (!retryable || lease.Attempt >= options.MaximumAttempts)
-                return Finish(connection, lease, "failed") ? LeaseFailureResult.Failed : LeaseFailureResult.LeaseLost;
-
-            var delay = RetryDelay(lease.Attempt);
-            if (retryAfter > delay)
-                delay = retryAfter.Value;
-            return ReturnToQueue(connection, lease, delay, "attempt_count")
-                ? LeaseFailureResult.RetryScheduled
-                : LeaseFailureResult.LeaseLost;
+            bool exhausted = !retryable || lease.Attempt >= options.MaximumAttempts;
+            int? hours = exhausted ? ReadJob(connection, lease.JobId, false)?.Definition.Scope.IntervalHours : null;
+            bool terminal = exhausted && hours == null;
+            var delay = hours.HasValue ? TimeSpan.FromHours(hours.Value) : RetryDelay(lease.Attempt);
+            if (retryAfter > delay) delay = retryAfter.Value;
+            bool accepted = terminal ? Finish(connection, lease, "failed") :
+                ReturnToQueue(connection, lease, delay, exhausted ? "0" : "attempt_count");
+            if (!accepted) return LeaseFailureResult.LeaseLost;
+            RecordFailure(connection, lease.JobId, lease.Url.IdnHost, reason);
+            return terminal ? LeaseFailureResult.Failed : LeaseFailureResult.RetryScheduled;
         }, cancellationToken);
 
     public bool Release(CrawlLease lease, TimeSpan delay, CancellationToken cancellationToken) =>
@@ -196,23 +210,44 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
 
     private void RecoverExpiredLeases(DbConnection connection, long now)
     {
-        var exhaustedJobs = new List<string>();
+        var exhausted = new List<(string Url, string JobId, string Host)>();
         Read(connection, """
-            SELECT DISTINCT job_id FROM crawl_frontier
+            SELECT url, job_id, host FROM crawl_frontier
             WHERE status = 'leased' AND lease_expires_at <= $now AND attempt_count >= $maximum
-            """, reader => exhaustedJobs.Add(reader.GetString(0)),
+            """, reader => exhausted.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2))),
             ("$now", now), ("$maximum", options.MaximumAttempts));
-        DatabaseConnection.Execute(connection, """
-            UPDATE crawl_frontier SET
-                status = CASE WHEN attempt_count >= $maximum THEN 'failed' ELSE 'pending' END,
-                lease_token = NULL, lease_expires_at = NULL
-            WHERE status = 'leased' AND lease_expires_at <= $now
-            """, ("$now", now), ("$maximum", options.MaximumAttempts));
-        foreach (string jobId in exhaustedJobs)
+        foreach (var (url, jobId, host) in exhausted)
         {
             LockJob(connection, jobId);
+            // A recurring site tries again at its next interval instead of dropping the URL.
+            int? hours = ReadJob(connection, jobId, countEntries: false)?.Definition.Scope.IntervalHours;
+            DatabaseConnection.Execute(connection, hours is null
+                ? "UPDATE crawl_frontier SET status = 'failed', lease_token = NULL, lease_expires_at = NULL WHERE url = $url"
+                : """
+                  UPDATE crawl_frontier SET status = 'pending', lease_token = NULL, lease_expires_at = NULL,
+                      attempt_count = 0, due_at = $due
+                  WHERE url = $url
+                  """, hours is null
+                ? [("$url", url)]
+                : [("$url", url), ("$due", now + (long)TimeSpan.FromHours(hours.Value).TotalMilliseconds)]);
+            RecordFailure(connection, jobId, host, FetchOutcome.TransientError);
             CompleteJobIfFinished(connection, jobId);
         }
+        DatabaseConnection.Execute(connection, """
+            UPDATE crawl_frontier SET status = 'pending', lease_token = NULL, lease_expires_at = NULL
+            WHERE status = 'leased' AND lease_expires_at <= $now
+            """, ("$now", now));
+    }
+
+    private void RecordFailure(DbConnection connection, string jobId, string host, FetchOutcome reason)
+    {
+        DatabaseConnection.Execute(connection, """
+            INSERT INTO crawl_failures(job_id,host,reason,occurred) VALUES($id,$host,$reason,$now)
+            """, ("$id", jobId), ("$host", host), ("$reason", reason.ToString()), ("$now", Now));
+        DatabaseConnection.Execute(connection, """
+            DELETE FROM crawl_failures WHERE job_id = $id AND id NOT IN
+            (SELECT id FROM crawl_failures WHERE job_id = $id ORDER BY id DESC LIMIT 20)
+            """, ("$id", jobId));
     }
 
     private void ListDueHosts(DbConnection connection, long now)
@@ -377,7 +412,7 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
             reader => counts[reader.GetString(0)] = reader.GetInt64(1), ("$id", jobId));
         return new CrawlStatistics(counts.GetValueOrDefault("pending"), counts.GetValueOrDefault("leased"),
             counts.GetValueOrDefault("completed"), counts.GetValueOrDefault("failed"),
-            counts.GetValueOrDefault("cancelled"));
+            counts.GetValueOrDefault("cancelled") + counts.GetValueOrDefault("excluded"));
     }
 
     private static string StatusName(CrawlJobStatus status) => status.ToString().ToLowerInvariant();

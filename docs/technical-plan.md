@@ -199,6 +199,11 @@ Keep published search response fields and routes stable. See the [current reques
 | POST | /api/crawl | Create a durable crawl job, return 202 and job ID |
 | GET | /api/crawl/{id} | Job state and counters |
 | POST | /api/crawl/{id}/cancel | Cancel job |
+| GET | /api/crawl | Instance health and a filtered page of jobs |
+| GET | /api/crawl/{id}/progress | Visits, next due time and recent failures |
+| PUT | /api/crawl/{id}/schedule | Change interval, scope and exclusions |
+| POST | /api/crawl/{id}/pause and /resume | Pause or resume job |
+| POST | /api/crawl/preview | Test a URL against a proposed scope |
 | POST | /api/index | Rebuild or refresh index |
 | GET | /api/index/status | Generation, progress, indexing lag |
 | POST | /api/click | Optional click telemetry |
@@ -306,6 +311,8 @@ Initial GitHub repository configuration:
 - Credentials are absent from image layers, build output and published artifacts.
 
 ## 11. Delivery phases
+
+Phase 8a covers [first-run setup and crawl management](features/crawl-administration.md). Store each site's schedule with its crawl job, keep a short failure history without full URLs and apply exclusions to work that is already queued.
 
 Phase 8b covers the [search experience](features/web-frontend.md#search-preferences-and-privacy). Keep personal search lists on the device, apply advanced filters before ranking and store optional result reports separately from search telemetry. The [reports API](features/search-api.md#result-reports) defines submission limits, access and expiry.
 

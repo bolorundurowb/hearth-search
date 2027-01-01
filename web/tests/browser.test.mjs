@@ -122,35 +122,85 @@ after(async () => {
   rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+const shot = async (page, name) => {
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name);
+  if (process.env.HEARTH_SCREENSHOTS)
+    await page.screenshot({ path: join(process.env.HEARTH_SCREENSHOTS, name + '.png'), fullPage: true });
+};
+const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
+
 test('an administrator crawls a site and follows its progress', async (t) => {
   const page = await open(t);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await shot(page, 'settings');
   await page.getByRole('button', { name: 'Administration' }).click();
   await page.getByRole('heading', { name: 'Administration' }).waitFor();
-  const output = page.getByRole('status');
-
-  await page.getByLabel('Seed URL').fill(seed);
+  await shot(page, 'connect');
   await page.getByLabel('Admin token').fill('wrong');
-  await page.getByRole('button', { name: 'Start crawl' }).click();
-  await output.getByText('Request failed (401)').waitFor();
-
+  await click(page, 'Connect');
+  await page.getByText(/Access denied/).waitFor();
   await page.getByLabel('Admin token').fill(token);
-  await page.getByRole('button', { name: 'Start crawl' }).click();
-  await output.getByText('"statistics"').waitFor();
-  assert.match(await page.getByLabel('Job ID').inputValue(), /^[0-9a-f]{32}$/);
+  const connected = page.waitForResponse('**/api/crawl?*');
+  await click(page, 'Connect');
+  const response = await connected;
+  assert.equal(response.status(), 200, logs.slice(-5).join(''));
+  await page.getByText('Make your first page searchable').waitFor();
+  assert.equal(await page.getByText(/Access denied/).count(), 0);
+  await shot(page, 'setup');
+  await click(page, 'Skip setup');
+  await click(page, 'Resume setup');
+  await click(page, 'Set up first crawl');
+  await page.getByLabel('Seed URL').fill(seed);
+  await page.getByLabel('Exclude path prefixes').fill('/private/');
+  await page.getByLabel('Test URL').fill(seed + 'private/notes');
+  await click(page, 'Preview match');
+  await page.getByText('Excluded or outside the site scope.').waitFor();
+  await shot(page, 'add-site');
+  await click(page, 'Start crawl');
+  await page.getByText('Site schedule').waitFor();
   await until(
     'all pages to be searchable',
     async () => (await total('oven')) === guides + 1 && (await total('kilns')) === 1,
   );
-
-  // Crawled pages wait in the queue for their next refresh.
-  await page.getByRole('button', { name: 'Job status' }).click();
-  await output.getByText(`"pending": ${guides + 3}`).waitFor();
-  await page.getByRole('button', { name: 'Index status' }).click();
-  await output.getByText('"checkpoint"').waitFor();
-  const status = JSON.parse(await output.innerText());
-  assert.equal(status.failures, 0);
-  assert.equal(status.rebuilding, false);
+  await click(page, 'Refresh now');
+  await page.getByText(/First page searchable/).waitFor();
+  assert.equal(await page.getByText('Queued', {exact:true}).locator('..').locator('strong').innerText(), String(guides + 3));
+  await shot(page, 'progress');
+  page.once('dialog', dialog => dialog.accept());
+  await click(page, 'Pause');
+  await page.getByText('paused', { exact: true }).waitFor();
+  await shot(page, 'paused');
+  await click(page, 'Edit schedule');
+  await page.getByLabel('Repeat every').fill('24');
+  await page.getByLabel('Scope').selectOption({label:'Host and subdomains'});
+  await page.getByLabel('Exclude path prefixes').fill('/private/\n/account/');
+  await shot(page, 'edit');
+  await click(page, 'Save schedule');
+  await page.getByText('Every 24 hours').waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await click(page, 'Resume');
+  await page.getByText('running', { exact:true }).waitFor();
+  await click(page, '+ Add site');
+  await page.getByLabel('Seed URL').fill(seed);
+  await click(page, 'Start crawl');
+  await page.getByText(/already belongs to an active job/).waitFor();
+  await page.getByText('Every 24 hours').waitFor();
+  await click(page, 'Crawl jobs');
+  await page.getByLabel('Site host').fill('127.0.0.1');
+  await page.getByRole('combobox', {name:'State', exact:true}).selectOption('running');
+  await click(page, 'Filter');
+  await page.locator('button.item').first().waitFor();
+  await shot(page, 'jobs');
+  await click(page, 'Search index');
+  await shot(page, 'index');
+  await click(page, 'Overview');
+  await page.locator('button.item').first().waitFor();
+  await shot(page, 'overview');
+  await page.route('**/api/crawl?*', r => r.fulfill({status:503}));
+  await click(page, 'Refresh now');
+  await page.getByText(/Stale data/).waitFor();
+  await shot(page, 'stale');
 });
 
 test('web, image and video searches show their own results', async (t) => {
@@ -305,6 +355,52 @@ test('theme and SafeSearch choices survive a reload', async (t) => {
   assert.equal(await background(system), dark);
 });
 
+test('management is protected, hides error details and reconciles cancellation races', async t => {
+  const endpoint = address + '/api/crawl';
+  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+  const post = body => fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await fetch(endpoint + '?page=0', { headers })).status, 400);
+  assert.equal((await post({ seed, intervalHours: 0 })).status, 400);
+  assert.equal((await post({ seed, exclusions: ['/'] })).status, 400);
+  const schedule = { seed: seed + 'missing', intervalHours: 12 };
+  const job = await (await post(schedule)).json();
+  assert.equal((await (await post(schedule)).json()).id, job.id);
+  const path = endpoint + '/' + job.id;
+  assert.equal((await fetch(path + '/progress')).status, 401);
+  assert.equal((await fetch(path + '/pause', { method: 'POST' })).status, 401);
+  await until('a failed visit', async () => {
+    const response = await fetch(path + '/progress', { headers });
+    const progress = await response.json();
+    if (!progress.failures.length) return false;
+    assert.deepEqual(Object.keys(progress.failures[0]).sort(), ['host','jobId','occurred','reason']);
+    return true;
+  });
+
+  const page = await open(t, '/#/admin');
+  await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
+  await page.getByText(/The page could not be fetched/).first().waitFor();
+  await shot(page, 'failures');
+  await page.getByText(/The page could not be fetched/).first().click();
+  await page.getByRole('heading', { name: 'Failure details' }).waitFor();
+  assert.equal(await page.locator('dt', { hasText: 'Last success' }).locator('+ dd').innerText(), 'None');
+  await shot(page, 'failed-visit');
+  const cancel = () => fetch(path + '/cancel', { method:'POST', headers });
+  const responses = await Promise.all([cancel(), cancel()]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [204, 409]);
+  await click(page, 'Refresh now');
+  await page.getByText('cancelled', { exact:true }).waitFor();
+  await shot(page, 'cancelled');
+  await click(page, 'Disconnect');
+  assert.equal(await page.getByLabel('Admin token').inputValue(), '');
+  await page.route('**/api/crawl?*', route => route.fulfill({status:503}));
+  await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
+  await page.getByText(/Service unavailable/).waitFor();
+  await shot(page, 'unavailable');
+});
+
 // Covers WCAG success criterion 1.4.3 (text contrast), alternative text and unique identifiers.
 const audit = () => {
   const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -410,4 +506,20 @@ for (const colorScheme of ['light', 'dark'])
       await page.goto(address + '/#/admin');
       await page.getByRole('heading', { name: 'Administration' }).waitFor();
       await check('administration');
+      await page.getByLabel('Admin token').fill(token);
+      await page.keyboard.press('Enter');
+      await page.getByText('Recent jobs').waitFor();
+      await check('dashboard');
+      if (width === 360 && colorScheme === 'dark') await shot(page, 'mobile-overview');
+      await click(page, 'Crawl jobs');
+      await check('jobs');
+      await page.locator('button.item').filter({hasText:'running'}).first().click();
+      await page.getByText('Site schedule').waitFor();
+      await check('job progress');
+      if (width === 360 && colorScheme === 'dark') await shot(page, 'mobile-job');
+      await click(page, 'Edit schedule');
+      await check('site schedule');
+      if (width === 360 && colorScheme === 'dark') await shot(page, 'mobile-schedule');
+      await click(page, 'Search index');
+      await check('index health');
     });

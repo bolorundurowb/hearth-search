@@ -14,7 +14,7 @@ The prototype uses sample records, simulated Live and Blended searches and a fix
 | Search field, controls, body and snippets | Instrument Sans | Regular text and stronger action labels |
 | URLs, timestamps and keyboard hints | Geist Mono | Compact technical details |
 
-Use the flame icon with one centred wordmark, a short tagline, a prominent search field and the layered landscape on the homepage. Keep the moon and current theme beside the sliders icon and Settings in the top right. Hide only the theme label on small screens. The moon opens Appearance directly. Settings also provides search source, privacy, SafeSearch and administration when enabled. Place the source selector and privacy explanation together. Default to Local. Name the provider before sending a query externally and never switch to Live automatically.
+Use the flame icon with one centred wordmark, a short tagline, a prominent search field and the layered landscape on the homepage. Keep the moon and current theme beside the sliders icon and Settings in the top right. Hide only the theme label on small screens. The moon opens Appearance directly. Settings also provides search source, privacy, SafeSearch and administration. The administration link is always shown so that operators can find the setup instructions. Place the source selector and privacy explanation together. Default to Local. Name the provider before sending a query externally and never switch to Live automatically.
 
 On results pages, replace the landscape with a compact header. Use a single column with blue linked titles, gold match highlights, subtle separators and a single result count. Show freshness where available and identify the source of each blended result. Keep search categories, filters and source selection usable on narrow screens.
 
@@ -56,6 +56,10 @@ Settings use browser local storage. If storage is blocked, the page displays a w
 - Use **Shortcuts** for help. J and K focus the next and previous results. Slash returns to the query field. These shortcuts ignore editing controls, modified keys and open dialogs. Disable them in Preferences when using conflicting assistive technology.
 - In the [gallery](../design/experience/gallery.png), use the arrows, buttons or a horizontal swipe to move through the current results. Loading external thumbnails shares your network address with their hosts. Video playback needs a separate action and a direct HTTPS MP4, WebM or Ogg video link. Unsupported formats and failed previews offer links to the original and its source page. SafeSearch still applies to the search request.
 - Select **Report** to preview the page address, category and optional comment. Avoid personal details, including in URL paths. Operators use **Administration → Review reports** to resolve or delete submissions. See [report limits and retention](search-api.md#result-reports).
+
+## Administration
+
+The administration page shows instance health, guides the first crawl and manages jobs and site schedules. See [crawl administration](crawl-administration.md) for its screens and behaviour.
 
 ## Contributing translations
 
