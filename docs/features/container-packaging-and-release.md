@@ -65,7 +65,7 @@ Release steps:
 
 1. `validate` enforces the SemVer tag format, runs the full web build, locked .NET restore, dependency licence audit (`scripts/check-dependency-licenses.ps1`), Release build and test suite.
 2. `verify-platforms` builds native `linux/amd64` and `linux/arm64` images, runs `scripts/smoke-test-container.sh` and scans each image with Trivy (`CRITICAL,HIGH`, ignoring unfixed vulnerabilities).
-3. `publish` checks that the exact immutable version tag does not already exist in either registry, builds and pushes the multi-platform manifest (using QEMU emulation for `linux/arm64`) with SBOM (`sbom: true`) and build provenance (`provenance: mode=max`) to both registries, verifies identical digests and pullability with `scripts/verify-release-artifacts.sh`, updates mutable aliases (`1.2`, `1`, `latest`) for stable releases only, and uploads a release report artifact.
+3. `publish` checks that the exact immutable version tag does not already exist in either registry, builds and pushes the multi-platform manifest (using QEMU emulation for `linux/arm64`) with SBOM (`sbom: true`) and build provenance (`provenance: mode=max`) to both registries, verifies identical digests and pullability with `scripts/verify-release-artifacts.sh`, updates mutable aliases (`1.2`, `1`, `latest`) for stable releases only, creates a GitHub Release for the version tag with generated notes plus the image references and digest (marked as a prerelease for prerelease versions, and skipped in dry runs), and uploads a release report artifact.
 
 ### Tag policy
 
@@ -81,7 +81,7 @@ Release steps:
 ### Registry credentials
 
 - Configure the `container-release` GitHub environment with `GHCR_TOKEN` and `DOCKERHUB_TOKEN` secrets.
-- GHCR uses `secrets.GHCR_TOKEN` (falling back to `secrets.GITHUB_TOKEN` if unset) on the `publish` job only.
+- GHCR uses `secrets.GHCR_TOKEN` (falling back to `secrets.GITHUB_TOKEN` if unset) on the `publish` job only. The same job uses `secrets.GITHUB_TOKEN` with `contents: write` to create the GitHub Release.
 - Docker Hub uses `github.repository_owner` and `secrets.DOCKERHUB_TOKEN` scoped to push access for the `hearth-search` repository.
 - Pull-request builds never receive registry credentials.
 
