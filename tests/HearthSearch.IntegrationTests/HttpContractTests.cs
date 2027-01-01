@@ -13,7 +13,7 @@ using Xunit;
 namespace HearthSearch.IntegrationTests;
 
 /// <summary>Checks the published JSON and query behaviour over HTTP, using stored documents.</summary>
-public sealed class HttpCompatibilityTests : IAsyncLifetime
+public sealed class HttpContractTests : IAsyncLifetime
 {
     private const string Guide = "https://docs.example.org/oven";
     private const string Manual = "https://example.org/manual.pdf";
@@ -89,13 +89,10 @@ public sealed class HttpCompatibilityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SuggestionsKeepBothResponseShapes()
+    public async Task SuggestionsAreAnArrayOfStrings()
     {
-        var current = await GetAsync("/api/autocomplete?q=bread");
-        var legacy = await GetAsync("/api/suggest?q=bread");
-        Assert.Contains("Bread oven guide", current.EnumerateArray().Select(item => item.GetString()));
-        Assert.Equal(["suggestions"], Names(legacy));
-        Assert.Equal(current.GetRawText(), legacy.GetProperty("suggestions").GetRawText());
+        var suggestions = await GetAsync("/api/autocomplete?q=bread");
+        Assert.Contains("Bread oven guide", suggestions.EnumerateArray().Select(item => item.GetString()));
     }
 
     [Fact]
@@ -103,7 +100,7 @@ public sealed class HttpCompatibilityTests : IAsyncLifetime
     {
         string tooLong = new('a', 257);
         foreach (string path in new[] { "search", "search?q=", "search?q=%20", "search?q=" + tooLong,
-            "autocomplete?q=" + tooLong, "suggest?q=" + tooLong, "suggest" })
+            "autocomplete?q=" + tooLong, "autocomplete" })
             Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/" + path, Token)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/unknown", Token)).StatusCode);
 

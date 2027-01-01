@@ -31,7 +31,7 @@ Payload sizes count UTF-8 text and numeric fields, excluding managed object and 
 
 DocumentImporter accepts an enumerable of ImportDocument records with a canonical HTTP(S) URL, title, body, explicit positive version and Unix-millisecond timestamps. The importer hashes the canonical URL with SHA-256 to produce a stable ID and hashes the body for content identity. The caller must supply consistently canonicalised URLs, and subsequent imports must retain the same URL and increase the version when content changes. Existing documents with independently assigned IDs need an explicit identity mapping before import.
 
-The importer flushes when the next record would exceed the row or byte bound, when the elapsed interval is reached between input records, and at end of input. Oversized records are rejected. Each committed batch is independent, so an interrupted import can restart from the beginning without duplicate documents or events. Input enumeration is synchronous and intended for finite fixtures; an asynchronous crawler aggregation pipeline will implement its own timed flush. ImportResult reports records read and records written. Full legacy database mapping is planned separately.
+The importer flushes when the next record would exceed the row or byte bound, when the elapsed interval is reached between input records, and at end of input. Oversized records are rejected. Each committed batch is independent, so an interrupted import can restart from the beginning without duplicate documents or events. Input enumeration is synchronous and intended for finite fixtures; an asynchronous crawler aggregation pipeline will implement its own timed flush. ImportResult reports records read and records written.
 
 ## Verification
 

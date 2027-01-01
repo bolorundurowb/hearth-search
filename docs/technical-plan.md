@@ -190,7 +190,7 @@ Build a standalone Angular single-page application using TypeScript, the Angular
 
 Use the pinned versions in the [frontend guide](features/web-frontend.md). Commit the npm lockfile, use reproducible builds and audit frontend dependencies and redistributed assets. Serve the compiled browser assets from ASP.NET Core with same-origin API requests and client-route fallback that preserves API and health endpoint handling. Node.js is required for development and build stages only. See the [frontend feature plan](features/web-frontend.md), [approved offline prototype](design/hearth-search.html) and [interface design prompt](frontend-design-prompt.md).
 
-Preserve existing search response fields and route compatibility. See the [current request contracts](features/search-api.md).
+Keep published search response fields and routes stable. See the [current request contracts](features/search-api.md).
 
 | Method | Route | Purpose |
 |---|---|---|
@@ -205,7 +205,7 @@ Preserve existing search response fields and route compatibility. See the [curre
 | GET | /health/live | Process status |
 | GET | /health/ready | Search readiness and dependency health |
 
-Protect administrative operations, enforce input and job limits, and sanitise extracted content and highlighted snippets. Stream progress through polling initially; add SSE only if needed. Use a compatibility adapter for legacy routes and response shapes where required.
+Protect administrative operations, enforce input and job limits, and sanitise extracted content and highlighted snippets. Stream progress through polling initially; add SSE only if needed. GhostSearch routes and response shapes are not supported.
 
 ## 9. Initial operating settings
 
@@ -318,15 +318,15 @@ Initial GitHub repository configuration:
 | 6 | Benchmark, tune, test recovery and document configuration. | 2–3 days |
 | 7 | Package Docker image, build CI and dual-registry release workflows, test both architectures and perform release dry run. | 1–2 days |
 
-**Estimate:** 12–20 working days for one experienced developer, conditional on Turso client availability and legacy source complexity.
+**Estimate:** 12–20 working days for one experienced developer, conditional on Turso client availability.
 
-## 12. Data migration and rollout
+## 12. Rollout
 
-1. Stop or snapshot legacy writes and back up search.db, including committed WAL data using a consistent database snapshot.
-2. Inspect schema and map document, links, media, crawl state and optional history. Import to a new Turso database using idempotent batches.
-3. Verify counts, canonical URLs, referential integrity, sample bodies and metadata. Rebuild Lucene from imported documents rather than migrating derived term postings.
-4. Run old and new applications against the same fixed corpus; compare query operators, media, result shapes and relevance.
-5. Switch the frontend after parity and benchmarks pass. Keep the original database and deployment available for rollback. If reverting after new writes, export any accepted post-cutover changes for reconciliation.
+Hearth Search starts with an empty database and fills it by crawling. Importing GhostSearch data is out of scope.
+
+1. Back up the database before each upgrade. Schema migrations run at start-up.
+2. Check readiness and index status after the upgrade. Rebuild the Lucene index from the database when required.
+3. To roll back, restore the backup together with the previous application version.
 
 ## 13. Performance verification
 
@@ -369,7 +369,7 @@ Preserve all required third-party notices, provide corresponding source for dist
 | Dual storage consistency | Transactional outbox, durable acknowledgement, version-aware replay and rebuild testing |
 | Blocking database I/O | Dedicated bounded workers, small batched transactions, stored display fields and local search path |
 | Live provider availability | Optional isolated provider with timeout and local fallback |
-| Relevance changes during migration | Fixed corpus, compatibility fixtures and labelled query evaluation |
+| Relevance regressions | Fixed corpus and labelled query evaluation |
 | Unknown repository licence or schema | Review source and permissions before copying or distributing existing assets or code |
 
 ## 15. Definition of done
@@ -380,7 +380,6 @@ Preserve all required third-party notices, provide corresponding source for dist
 - [ ] Search continues while crawling, indexing and rebuilding.
 - [ ] Web, image, video and supported query operators validated.
 - [ ] Live provider supported or its remaining availability limitation documented.
-- [ ] Source-to-target migration can run repeatedly without duplicate records.
 - [ ] Performance targets tested and reported.
 - [ ] Deployment, configuration, backup and recovery documented.
 - [ ] Docker image and Compose deployment verified with persistent volumes.

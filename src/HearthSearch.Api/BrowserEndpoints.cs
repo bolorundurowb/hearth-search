@@ -63,11 +63,6 @@ public static class BrowserEndpoints
             bool safeSearch = true) => q.Length > search.MaximumQueryLength ? Results.BadRequest() :
             Results.Ok(await service.SuggestAsync(new(q, safeSearch), token)));
 
-        // Keeps the response shape that earlier GhostSearch clients expect.
-        api.MapGet("/suggest", async Task<IResult> (string q, ISearchService service, CancellationToken token) =>
-            q.Length > search.MaximumQueryLength ? Results.BadRequest() :
-            Results.Ok(new { suggestions = await service.SuggestAsync(new(q), token) }));
-
         api.MapPost("/click", IResult (ClickInput input) =>
         {
             if (!options.ClickMetrics) return Results.NotFound();
