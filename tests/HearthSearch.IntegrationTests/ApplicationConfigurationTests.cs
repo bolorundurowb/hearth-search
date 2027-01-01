@@ -3,7 +3,6 @@ using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Diagnostics;
 using HearthSearch.Core.Persistence;
 using HearthSearch.Core.Search;
-using HearthSearch.Indexing.Lucene;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -37,8 +36,8 @@ public sealed class ApplicationConfigurationTests : IDisposable
         Assert.True(File.Exists(database.Path));
         var storage = app.Services.GetRequiredService<IAsyncDocumentStorage>();
         Assert.Null(await storage.FindByUrlAsync("https://example.org/", timeout.Token));
-        var index = app.Services.GetRequiredService<LuceneIndex>();
-        Assert.Same(index, app.Services.GetRequiredService<LuceneIndex>());
+        var index = app.Services.GetRequiredService<LuceneSearcherSource>();
+        Assert.Same(index, app.Services.GetRequiredService<LuceneSearcherSource>());
         Assert.True(Directory.Exists(Path.Combine(directory, "index")));
         var results = await app.Services.GetRequiredService<ISearchService>()
             .SearchAsync(new SearchRequest("hearth"), timeout.Token);
