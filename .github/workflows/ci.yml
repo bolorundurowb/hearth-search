@@ -41,3 +41,43 @@ jobs:
       - name: Test the interface in Chrome
         run: npm test
         working-directory: web
+
+  container-smoke-test:
+    needs: build-and-test
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Configure Git object format
+        shell: bash
+        run: |
+          if [ "${#GITHUB_SHA}" -eq 64 ]; then
+            echo "GIT_DEFAULT_HASH=sha256" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build container image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: hearth-search:ci
+          build-args: |
+            APP_VERSION=0.0.0-ci
+            SOURCE_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=ci-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=ci-${{ matrix.platform }}
+      - name: Run container smoke tests
+        shell: bash
+        run: bash ./scripts/smoke-test-container.sh hearth-search:ci
+
