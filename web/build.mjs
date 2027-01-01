@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 const read = (path) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 const lock = read('package-lock.json');
 const hash = (data) => createHash('sha256').update(data).digest('hex');
-if (hash(lock) !== '46aba7e2579eb1ef37763b16ae048e638136194d665ea710a39f9608ba9a132c')
+if (hash(lock) !== 'ce5eb06a9ab527d19f903f981c880407f726b836251a74e8f78c59937e309237')
   throw Error(
     'Review the changed dependency graph, bundled licences and integrity hashes before updating the lock digest.',
   );

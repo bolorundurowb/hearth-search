@@ -9,6 +9,7 @@ The API serves the [Angular client](web-frontend.md) and JSON on the same origin
 | GET /api/settings | Enabled engines, gateway host, query length limit, source link and feature flags. No credentials. |
 | GET /api/search?q=bread | Web search. Optional `type=web\|images\|videos`, `page=1` to 100 for web, `safeSearch=true`, `language` and `mode=local\|live\|blended`. Media uses page 1. Invalid input returns 400. |
 | GET /api/autocomplete?q=br | Local suggestions as a JSON array. Accepts `safeSearch`. No personalised history is collected. |
+| GET /api/suggest?q=br | The same suggestions as `{"suggestions": []}` for earlier GhostSearch clients. |
 | GET /api/index/status | Public index generation, checkpoint, pending changes, failures and rebuild progress. |
 | POST /api/click | Disabled (404) unless `Browser__ClickMetrics=true`. Accepts `{"rank":1}` for ranks 1–1000. The metric counts top-three and other clicks without URLs or query text. |
 | GET /health/live and /health/ready | [Host checks](solution-scaffold.md). |
@@ -16,6 +17,21 @@ The API serves the [Angular client](web-frontend.md) and JSON on the same origin
 Search responses use camel-case [search records](../../src/HearthSearch.Core/Search/SearchContracts.cs). Use `hasMore` for navigation. Local totals reflect the bounded candidate set. Live and blended totals count returned items on the current page. External estimates can be absent, so the last page may lead to an empty page. Titles and URLs are plain text. Only encoded snippets with highlight marks belong in an HTML binding. Angular sanitises this binding.
 
 The browser uses hash routes. Search text can appear in browser history, API request URLs and proxy logs. Avoid recording query strings. Local mode sends no queries to a gateway. Media previews are opt-in because the browser contacts external sites to load them.
+
+## Differences from GhostSearch
+
+The [compatibility audit](../phase-0/ghostsearch-audit.md) records the earlier contract. Query operators, result types, page limits and page sizes are the same. Clients that were written for GhostSearch need the following changes.
+
+| GhostSearch | Hearth Search |
+| --- | --- |
+| Snake-case fields such as `display_url`, `per_page` and `did_you_mean` | Camel-case fields such as `displayUrl`, `perPage` and `didYouMean` |
+| `safe=off` | `safeSearch=false` |
+| `source=auto`, `local` or `live` | `mode=local`, `live` or `blended`. Local is the default, and nothing is sent to an external engine without the `X-Hearth-Forward` header. |
+| `live_count` | The `source` field of each result |
+| `POST /api/click` with the query and URL | `POST /api/click` with the rank only, when enabled |
+| `GET /api/stats` and `/api/health` | `GET /api/index/status` and `/health/ready`. Counts of stored pages and logged queries are not published. |
+| `POST /api/crawl` with `seeds` waits for the crawl to finish | `POST /api/crawl` with one `seed` returns 202 with a durable job. Poll `GET /api/crawl/{id}`. Administrative authorisation is required. |
+| Twenty requests in ten seconds | No built-in limit. Apply one in the reverse proxy. |
 
 ## Administration
 
@@ -59,7 +75,7 @@ Blended requests run local and live lookups concurrently. Within each page, norm
 
 ## Verification
 
-Run `dotnet test --solution HearthSearch.slnx -c Release`. BrowserTests exercises loopback HTTP and controlled gateway responses, including disabled engines, cancellation, timeout, saturation, circuit breaking, unsafe URLs and duplicate ranking. Before activating a real gateway, verify its enabled identifiers and test each permitted category with a non-sensitive query. Check the returned source and fallback header.
+Run `dotnet test --solution HearthSearch.slnx -c Release`. HttpCompatibilityTests checks operators, the exact fields of each response, suggestions, input errors and index status over HTTP. BrowserTests exercises loopback HTTP and controlled gateway responses, including disabled engines, cancellation, timeout, saturation, circuit breaking, unsafe URLs and duplicate ranking. Before activating a real gateway, verify its enabled identifiers and test each permitted category with a non-sensitive query. Check the returned source and fallback header.
 
 On Windows x64 with .NET 10.0.16 and 20 logical processors, `dotnet run -c Release --project tests/HearthSearch.Benchmarks -- --search` used 10,000 synthetic documents and 500 sequential uncached operations per case. The table compares the original reranker on the same branch with two runs after switching to numeric doc values. All values are p95 milliseconds.
 
