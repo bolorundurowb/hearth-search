@@ -4,7 +4,7 @@ This guide is for people who run Hearth Search. It covers deployment, every sett
 
 ## Deployment
 
-One process serves the interface, the API, the crawler and the index worker. It needs the .NET 10 ASP.NET Core runtime and a local disk. Container images are planned in [issue 32](https://github.com/bolorundurowb/hearth-search/issues/32).
+One process serves the interface, the API, the crawler and the index worker. It needs the .NET 10 ASP.NET Core runtime and a local disk, or Docker using the root `Dockerfile` and `compose.yaml` (see [Container packaging and dual-registry release](features/container-packaging-and-release.md)).
 
 1. Build the client with the [setup instructions](../README.md#development).
 2. Publish the application with `dotnet publish src/HearthSearch.Api -c Release -o publish`.

@@ -7,6 +7,7 @@ Start with the [setup instructions](../README.md#development) to build the solut
 | Task | Guide |
 | --- | --- |
 | Deploy, configure, back up, restore and upgrade | [Operations guide](operations.md) |
+| Build, run and publish container images | [Container packaging and dual-registry release](features/container-packaging-and-release.md) |
 | Review measured performance and repeat the benchmark | [Mixed search and crawl workload](features/mixed-workload.md) |
 | Start the API and check its health | [Application start-up and health checks](features/solution-scaffold.md) |
 | Set up Turso and verify migration history | [Database schema and migrations](features/database-schema.md) |
