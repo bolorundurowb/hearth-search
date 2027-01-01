@@ -19,7 +19,10 @@ public sealed record SearchRequest(
     int Page = 1,
     bool SafeSearch = true,
     string? Language = null,
-    string? PrivacyScope = null);
+    string? PrivacyScope = null,
+    SearchFilters? Filters = null);
+
+public sealed record SearchFilters(string? Domain, DateOnly? From, DateOnly? To);
 
 public sealed record SuggestionRequest(string Query, bool SafeSearch = true, string? PrivacyScope = null);
 

@@ -595,6 +595,87 @@ hearth-admin form {
 a:focus-visible {
   outline: 2px solid var(--hearth-info);
 }
+.pref-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 8px;
+}
+.pref-link:hover { text-decoration: underline; }
+.actions, .chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 10px;
+  gap: 4px;
+}
+.results .actions, .results .chips { justify-content: flex-start; }
+.actions button, .chips button, .chips span {
+  color: var(--mut);
+  font: 500 14px/1.4 'Instrument Sans', sans-serif;
+  padding: 6px 10px;
+  margin: 0;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+}
+article .actions button {
+  border: 0;
+  padding: 4px 12px 4px 0;
+}
+.actions button:hover, .chips span {
+  color: var(--hearth-text);
+  background: color-mix(in srgb, var(--line) 40%, transparent);
+}
+.preferences, .panel, .entry, .chips, button { overflow-wrap: anywhere; }
+main.preferences { margin: 20px auto; }
+.preferences h1, .panel h2, .library h3 {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  margin: 0 0 12px;
+}
+.preferences h2 { font-size: 19px; }
+.preferences p, .entry small, .preferences small { color: var(--mut); }
+.preferences .panel, .entry {
+  border: 1px solid var(--line);
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--paper);
+  margin-block: 16px;
+}
+.panel label, .preferences .panel .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 9px;
+  margin: 0;
+}
+.panel input, .panel select, textarea {
+  flex: none;
+  width: min(100%, 185px);
+  padding: 8px 10px;
+  background: var(--hearth-bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--hearth-text);
+  font: inherit;
+}
+.panel input:focus, hearth-admin input:focus { outline: 2px solid var(--hearth-info); }
+.panel input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--red); }
+.panel textarea { width: 100%; resize: vertical; }
+.gallery, .library { width: min(92%, 580px); }
+.gallery video, .gallery img { display: block; max-width: 100%; margin: 10px auto; max-height: 40vh; }
+.entry small { display: block; }
+.entry > button { padding-inline: 0; font-size: 18px; color: var(--hearth-info); }
+.entry .row button { min-height: 32px; }
+[dir=rtl] article button { text-align: start; }
+@media (max-width: 650px) {
+  header { justify-content: center; }
+  .panel input:not([type=checkbox]), .panel select { width: 100%; }
+  .panel, .preferences .panel { padding: 16px; }
+  .tabs { flex-wrap: wrap; }
+  .actions button { font-size: 13px; padding: 6px 8px; }
+}
 article .title:visited {
   color: color-mix(in srgb, var(--hearth-info), var(--hearth-text) 45%);
 }

@@ -7,7 +7,13 @@ namespace HearthSearch.Infrastructure.Persistence;
 public static class SchemaMigrator
 {
     // Append new migrations. Applied statements are verified by checksum and must not change.
-    private static readonly string[][] Migrations = [InitialSchema.Statements, FrontierSchedulingSchema.Statements];
+    private static readonly string[][] Migrations = [InitialSchema.Statements, FrontierSchedulingSchema.Statements,
+        ["""
+        CREATE TABLE result_reports (
+            id TEXT PRIMARY KEY, url TEXT NOT NULL, category TEXT NOT NULL, comment TEXT NOT NULL,
+            created INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0
+        )
+        """]];
 
     public static void Migrate(string path, CancellationToken cancellationToken = default)
     {

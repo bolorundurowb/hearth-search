@@ -307,6 +307,8 @@ Initial GitHub repository configuration:
 
 ## 11. Delivery phases
 
+Phase 8b covers the [search experience](features/web-frontend.md#search-preferences-and-privacy). Keep personal search lists on the device, apply advanced filters before ranking and store optional result reports separately from search telemetry. The [reports API](features/search-api.md#result-reports) defines submission limits, access and expiry.
+
 | Phase | Tasks and exit condition | Estimate |
 |---|---|---:|
 | 0 | Inventory source, licence, schema and API. Select supported Turso client and validate concurrency. | 1–2 days |

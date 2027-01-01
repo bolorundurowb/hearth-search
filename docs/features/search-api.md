@@ -17,6 +17,18 @@ Search responses use camel-case [search records](../../src/HearthSearch.Core/Sea
 
 The browser uses hash routes. Search text can appear in browser history, API request URLs and proxy logs. Avoid recording query strings. Local mode sends no queries to a gateway. Media previews are opt-in because the browser contacts external sites to load them.
 
+## Advanced filters
+
+For example, `GET /api/search?q=oven&type=web&domain=example.org&language=en&from=2026-01-01&to=2026-12-31` restricts the query to a domain and its subdomains, an exact language tag and the last indexed document update. Use ASCII domain labels (Punycode for internationalised names) and ISO calendar dates. Both UTC endpoints are inclusive. Either end may be omitted. A date bound excludes missing or non-positive timestamps. The timestamp does not establish the original publication date. Invalid formats and reversed dates return 400. Live and blended modes reject domain or date parameters. An external engine may interpret the existing language parameter differently, so the visual filters always choose Local.
+
+## Result reports
+
+Configuring an admin token enables public `POST /api/reports`. The JSON object contains `url` (HTTP or HTTPS, maximum 2,048 characters without credentials, query or fragment), `category` (irrelevant, broken or unsafe) and an optional `comment` of up to 500 characters. The browser strips the query and fragment and omits credentials and search history. Paths and free text can still contain sensitive data. The API does not fetch reported pages.
+
+The application accepts bodies up to 8 KiB and limits the instance to ten attempts per fixed minute and 200 retained reports. Success returns 204. Invalid requests return 400, oversized bodies 413 and exhausted capacity 429. A busy client can consume the shared allowance. Apply additional per-client limits at the reverse proxy on public deployments.
+
+With the administrator bearer token, use `GET /api/reports`, `POST /api/reports/{id}/resolve` and `DELETE /api/reports/{id}`. Resolution keeps a record for review. Deletion removes it immediately from the live database. Both open and resolved reports expire 30 days after submission. Cleanup runs hourly while the service runs and before each store operation, including the first review after downtime. Manage backup retention separately.
+
 ## Administration
 
 Set `Browser__AdminToken` from a secret store to a high-entropy token of at least 32 characters. Use HTTPS and restrict access to trusted operators. Without this setting all administrative requests fail with 401. Enter the token in the administration view or send `Authorization: Bearer <token>`. The form holds it in memory only.

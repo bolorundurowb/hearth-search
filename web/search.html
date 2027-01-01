@@ -1,27 +1,94 @@
 <header>
-  <div class="row"><i class="dot" [class.pending]="status() !== 'Local index ready'"></i>{{ status() }}</div>
+  @if (preferences()) {
+    <a routerLink="/" [queryParams]="{view:null}" queryParamsHandling="merge">{{ t('← Back to search') }}</a>
+  } @else {
+  <div class="row"><i class="dot" [class.pending]="status() !== 'Local index ready'"></i>{{ t(status()) }}</div>
+  }
   <div class="row">
-    <button aria-label="Change theme, currently {{ theme.value }}" aria-haspopup="dialog" (click)="appearance.showModal()">
+    @if (!preferences()) {
+      <a class="pref-link" routerLink="/" [queryParams]="{view:'preferences'}" queryParamsHandling="merge">{{ t('Preferences') }}</a>
+    }
+    <button aria-label="{{ t('Change theme, currently') }} {{ t(theme.value) }}" aria-haspopup="dialog" (click)="appearance.showModal()">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
         <path d="M21 12.7A9 9 0 1 1 11.3 3 7 7 0 0 0 21 12.7Z" />
       </svg>
-      <span class="label">{{ theme.value }}</span>
+      <span class="label">{{ t(theme.value) }}</span>
     </button>
     <button aria-haspopup="dialog" (click)="settings.showModal()">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
         <path d="M4 6h16M4 18h16M8 3v6m8 6v6" />
       </svg>
-      Settings
+      {{ t('Settings') }}
     </button>
   </div>
 </header>
-<main>
-  <button class="brand" routerLink="/" aria-label="Hearth Search home">
+@if (device.unavailable()) {
+  <p role="alert" class="notice">{{ t('Device storage unavailable. Changes may not persist.') }}</p>
+}
+@if (preferences()) {
+  <main class="preferences">
+    <h1>{{ t('Search preferences') }}</h1>
+    <p>{{ t('Stored in this browser on this device. Anyone sharing it can see saved items and history.') }}</p>
+    <div class="panel">
+      <h2>{{ t('Appearance and privacy') }}</h2>
+      <label>{{ t('Theme') }}
+        <select [formControl]="theme">
+          @for (choice of ['system','light','dark']; track choice) {
+            <option [value]="choice">{{ t(choice[0].toUpperCase() + choice.slice(1)) }}</option>
+          }
+        </select>
+      </label>
+      <label>{{ t('Interface language') }}
+        <select [value]="locale()" (change)="setLanguage($any($event.target).value)">
+          <option value="en-NG">English (Nigeria)</option>
+          <option value="fr-FR">Français</option>
+          <option value="ar-XB">{{ t('RTL pseudo-locale') }}</option>
+        </select>
+      </label>
+      <label>{{ t('SafeSearch') }} <input type="checkbox" [formControl]="safe" /></label>
+      <label>{{ t('Record recent searches') }} <input type="checkbox" [(ngModel)]="device.history"
+        (change)="device.write('remember',device.history)" /></label>
+      <label>{{ t('Single-key shortcuts') }} <input type="checkbox" [(ngModel)]="device.shortcuts"
+        (change)="device.write('keys',device.shortcuts)" /></label>
+      <small>{{ t('Loading thumbnails and video previews contacts external sites. Media stays hidden until you opt in.') }}</small>
+    </div>
+    <div class="panel">
+      <h2>{{ t('Default search sources') }}</h2>
+      <p>{{ t('Choose a source for each category. External searches require permission before sending.') }}</p>
+      @for (type of types; track type) {
+        <div class="row end">
+          <strong>{{ t(type[0].toUpperCase() + type.slice(1)) }}</strong>
+          <select [attr.aria-label]="t(type) + ' ' + t('source')" [ngModel]="preferred(type)?.mode || 'local'"
+            (ngModelChange)="setDefault(type,$event,preferred(type)?.engine)">
+            <option value="local">{{ t('Local index') }}</option>
+            <option value="live" [disabled]="!providers(type).length">{{ t('Live') }}</option>
+            <option value="blended" [disabled]="!providers(type).length">{{ t('Blended') }}</option>
+          </select>
+          @if (preferred(type); as pref) {
+            <select [attr.aria-label]="t(type) + ' ' + t('provider')" [ngModel]="pref.engine"
+              (ngModelChange)="setDefault(type,pref.mode,$event)">
+              @for (provider of providers(type); track provider.name) {
+                <option [value]="provider.name">{{ provider.name }}</option>
+              }
+            </select>
+          }
+        </div>
+      }
+    </div>
+    <div class="row end">
+      <button (click)="reset()">{{ t('Reset preferences') }}</button>
+      <button class="go" (click)="library.showModal()">{{ t('Saved and recent') }}</button>
+    </div>
+    <p role="status">{{ t(message()) }}</p>
+  </main>
+}
+<main [hidden]="preferences()">
+  <button class="brand" routerLink="/" aria-label="{{ t('Hearth Search home') }}">
     <img src="/icon.png" alt="" />Hearth<span>Search</span>
   </button>
-  <p class="tag">Search your index. Explore the web. Stay in control.</p>
+  <p class="tag">{{ t('Search your index. Explore the web. Stay in control.') }}</p>
   <div class="wrap">
     <form role="search" (submit)="$event.preventDefault(); search(suggestions()[active] || field.value)">
       <svg
@@ -37,8 +104,8 @@
       </svg>
       <input
         #field
-        aria-label="Search"
-        placeholder="What are you looking for?"
+        aria-label="{{ t('Search') }}"
+        placeholder="{{ t('What are you looking for?') }}"
         autocomplete="off"
         [formControl]="query"
         [maxLength]="config()?.maximumQueryLength || 256"
@@ -51,14 +118,14 @@
         (blur)="dismiss()"
       />
       @if (field.value) {
-        <button type="button" aria-label="Clear query" (click)="query.reset(); field.focus()">✕</button>
+        <button type="button" aria-label="{{ t('Clear query') }}" (click)="query.reset(); field.focus()">✕</button>
       } @else {
-        <kbd>/</kbd>
+        @if (device.shortcuts) { <kbd>/</kbd> }
       }
-      <button class="go" aria-label="Run search"><span>Search</span> →</button>
+      <button class="go" aria-label="{{ t('Run search') }}"><span>{{ t('Search') }}</span> →</button>
     </form>
     <div id="list" [hidden]="!suggestions().length">
-      <div id="suggestions" role="listbox" aria-label="Suggestions">
+      <div id="suggestions" role="listbox" aria-label="{{ t('Suggestions') }}">
         @for (item of suggestions(); track $index) {
           <button
             role="option"
@@ -74,66 +141,81 @@
       </div>
     </div>
   </div>
-  <nav class="tabs" aria-label="Search category">
+  <nav class="tabs" aria-label="{{ t('Search category') }}">
     @for (type of types; track type) {
       <button [attr.aria-pressed]="kind === type" (click)="choose(type)">
-        {{ type[0].toUpperCase() + type.slice(1) }}
+        {{ t(type[0].toUpperCase() + type.slice(1)) }}
       </button>
     }
   </nav>
   <div class="tools">
     <select
-      #source
-      aria-label="Source"
-      [value]="mode"
-      (change)="selectMode(source.value)"
+      aria-label="{{ t('Source') }}"
+      [ngModel]="mode"
+      (ngModelChange)="selectMode($event)"
     >
-      <option value="local">Local index</option>
-      <option value="live" [disabled]="!available().length">Live</option>
-      <option value="blended" [disabled]="!available().length">Blended</option>
+      <option value="local">{{ t('Local index') }}</option>
+      <option value="live" [disabled]="!available().length">{{ t('Live') }}</option>
+      <option value="blended" [disabled]="!available().length">{{ t('Blended') }}</option>
     </select>
     @if (mode !== 'local') {
-      <select #provider aria-label="Engine" [value]="engine" (change)="engine = provider.value">
+      <select aria-label="{{ t('Engine') }}" [(ngModel)]="engine">
         @for (e of available(); track e.name) {
           <option [value]="e.name">{{ e.name }}</option>
         }
       </select>
     } @else {
-      <small>Queries stay on this instance</small>
+      <small>{{ t('Queries stay on this instance') }}</small>
     }
     @if (term()) {
-      <button (click)="settings.showModal()">SafeSearch {{ safe.value ? 'on' : 'off' }}</button>
+      <button (click)="settings.showModal()">SafeSearch {{ t(safe.value ? 'on' : 'off') }}</button>
     }
   </div>
+  <div class="actions">
+    <button (click)="draft = {...filters}; filterError = ''; advanced.showModal()">{{ t('Filters') }}</button>
+    <button (click)="library.showModal()">{{ t('Saved and recent') }}</button>
+    @if (term()) { <button (click)="save()">{{ t('Save search') }}</button> }
+    <button (click)="help.showModal()">{{ t('Shortcuts') }}</button>
+  </div>
+  @if (filtered()) {
+    <div class="chips">
+      @if (filters.domain) { <span>{{ filters.domain }}</span> }
+      @if (filters.language) { <span>{{ filters.language }}</span> }
+      @if (filters.from) { <span>{{ t('From') }} {{ day(filters.from) }}</span> }
+      @if (filters.to) { <span>{{ t('To') }} {{ day(filters.to) }}</span> }
+      <button (click)="apply(advanced,{})">{{ t('Clear filters') }}</button>
+    </div>
+  }
+  @if (!preferences()) { <div class="notice" role="status">{{ t(message()) }}</div> }
   @if (mode !== 'local') {
-    <p class="notice">Search will send your query to {{ engine }} via {{ config()?.gateway }}.</p>
+    <p class="notice">{{ t('Search will send your query to') }} {{ engine }} {{ t('via') }} {{ config()?.gateway }}.</p>
   }
   @if (kind !== 'web') {
-    <button (click)="thumbnails = !thumbnails">{{ thumbnails ? 'Hide' : 'Load' }} external thumbnails</button>
-    <p class="notice">Loading previews contacts external sites.</p>
+    <button (click)="thumbnails = !thumbnails">{{ t(thumbnails ? 'Hide external thumbnails' : 'Load external thumbnails') }}</button>
+    <p class="notice">{{ t('Loading previews contacts external sites.') }}</p>
   }
   <section aria-live="polite" [class.media]="kind !== 'web'">
     @if (loading()) {
-      <p>Searching…</p>
+      <p>{{ t('Searching…') }}</p>
     }
     @if (error()) {
-      <p role="alert">{{ error() }}</p>
-      <button (click)="search(term(), page)">Try again</button>
+      <p role="alert">{{ t(error()) }}</p>
+      <button (click)="search(term(), page)">{{ t('Try again') }}</button>
     }
     @if (fallback()) {
-      <p>External search unavailable. Showing local results only.</p>
+      <p>{{ t('External search unavailable. Showing local results only.') }}</p>
     }
     @if (results(); as r) {
       <div class="count">
-        {{ r.total }}{{ r.totalIsCapped ? '+' : '' }}
-        {{ r.total === 1 && !r.totalIsCapped ? 'result' : 'results' }} · {{ r.tookMs.toFixed(1) }} ms · Page
-        {{ page }}
+        {{ number(r.total) }}{{ r.totalIsCapped ? '+' : '' }}
+        {{ t(r.total === 1 && !r.totalIsCapped ? 'result' : 'results') }} · {{ number(r.tookMs,1) }} ms · {{ t('Page') }}
+        {{ number(page) }}
       </div>
       @if (r.didYouMean) {
-        <button (click)="search(r.didYouMean)">Did you mean {{ r.didYouMean }}?</button>
+        <button (click)="search(r.didYouMean)">{{ t('Did you mean') }} {{ r.didYouMean }}?</button>
       }
       @if (!r.results.length) {
-        <p>No matches. Try fewer words or another category. An empty index needs a crawl first.</p>
+        <p>{{ t('No matches. Try fewer words or another category. An empty index needs a crawl first.') }}</p>
       }
       @for (hit of r.results; track $index) {
         <article>
@@ -147,7 +229,7 @@
             <a class="title" [href]="hit.url" (click)="click($index + 1)">{{ hit.title || hit.url }}</a>
             <p [innerHTML]="hit.snippet"></p>
           } @else {
-            <button (click)="preview = hit; media.showModal()">
+            <button class="title" (click)="gallery($index); media.showModal()">
               @if (thumbnails && hit.thumbnail) {
                 <img
                   loading="lazy"
@@ -156,89 +238,176 @@
                   (error)="$any($event.target).hidden = true"
                 />
               }
-              {{ hit.title || hit.alt || hit.src }} {{ hit.duration ? hit.duration + ' s' : '' }}
+              {{ hit.title || hit.alt || hit.src }} {{ hit.duration ? number(hit.duration) + ' s' : '' }}
             </button>
           }
+          <div class="actions">
+            <button (click)="save(hit)">{{ t('Bookmark') }}</button>
+            @if (config()?.administration) {
+              <button [disabled]="sending()" (click)="report(hit, feedback)">{{ t('Report') }}</button>
+            }
+          </div>
         </article>
       }
-      <nav class="row end" aria-label="Pagination">
+      <nav class="row end" aria-label="{{ t('Pagination') }}">
         @if (page > 1) {
-          <button (click)="search(term(), page - 1)">← Previous</button>
+          <button (click)="search(term(), page - 1)">{{ t('← Previous') }}</button>
         }
         @if (r.hasMore) {
-          <button (click)="search(term(), page + 1)">Next →</button>
+          <button (click)="search(term(), page + 1)">{{ t('Next →') }}</button>
         }
       </nav>
     }
   </section>
 </main>
-@if (!term()) {
+<dialog #permission aria-label="{{ t('External search') }}" (cancel)="decide(false)">
+  <h2>{{ t('External search') }}</h2>
+  <p>{{ t('Send searches to') }} <strong>{{ pending?.engine }}</strong> {{ t('via') }} {{ config()?.gateway }}?</p>
+  <div class="entry">{{ pending?.q }}</div>
+  <p>{{ t('Permission lasts while this search page is open. Reload to clear it.') }}</p>
+  <div class="row end">
+    <button (click)="decide(false)">{{ t('Cancel') }}</button>
+    <button class="go" (click)="decide(true)">{{ t('Allow and search') }}</button>
+  </div>
+</dialog>
+<dialog #advanced aria-label="{{ t('Advanced filters') }}" class="panel">
+  <div class="row end"><h2>{{ t('Advanced filters') }}</h2><button aria-label="{{ t('Close') }}" (click)="advanced.close()">✕</button></div>
+  <p>{{ t('Filters use the local index. External providers may ignore them.') }}</p>
+  <label>{{ t('Domain') }} <input placeholder="example.org" maxlength="253" [(ngModel)]="draft.domain" /></label>
+  <label>{{ t('Result language') }} <input placeholder="en-NG" maxlength="32" [(ngModel)]="draft.language" /></label>
+  <p>{{ t('Last updated in the index, inclusive UTC dates. Undated pages are excluded when dates are set.') }}</p>
+  <label>{{ t('From') }} <input type="date" [(ngModel)]="draft.from" /></label>
+  <label>{{ t('To') }} <input type="date" [(ngModel)]="draft.to" /></label>
+  <p role="alert">{{ t(filterError) }}</p>
+  <div class="row end"><button (click)="apply(advanced,{})">{{ t('Clear filters') }}</button>
+    <button class="go" (click)="apply(advanced,draft)">{{ t('Apply filters') }}</button></div>
+</dialog>
+<dialog #library aria-label="{{ t('Saved and recent') }}" class="library">
+  <div class="row end"><h2>{{ t('Saved and recent') }}</h2><button aria-label="{{ t('Close') }}" (click)="library.close()">✕</button></div>
+  <p>{{ t('Stored on this device. Reopened searches use the local index.') }}</p>
+  @for (list of lists; track list) {
+    <h3>{{ t(list === 'saved' ? 'Saved' : 'Recent searches') }}</h3>
+    @for (item of device[list]; track item) {
+      <div class="entry">
+        @if (item.url) { <a [href]="item.url">{{ item.name }}</a> }
+        @else { <button (click)="library.close(); reopen(item)">{{ item.name }}</button> }
+        <small>{{ item.url || item.query }} · {{ t(item.kind) }} · {{ date(item.time) }}
+          @if (item.query) { {{ describe(item.filters) }} }</small>
+        <div class="row end">
+          @if (list === 'saved') { <button (click)="rename(item)">{{ t('Rename') }}</button> }
+          <button (click)="device.remove(list,$index)">{{ t('Remove') }}</button>
+        </div>
+      </div>
+    } @empty { <p>{{ t('No items yet.') }}</p> }
+    @if (device[list].length) { <button (click)="device.remove(list)">{{ t('Clear all') }} {{ t(list) }}</button> }
+  }
+  <p>{{ t('Manage recording in Preferences. Shared devices expose your history to other users.') }}</p>
+</dialog>
+<dialog #help aria-label="{{ t('Keyboard shortcuts') }}">
+  <div class="row end"><h2>{{ t('Keyboard shortcuts') }}</h2><button aria-label="{{ t('Close') }}" (click)="help.close()">✕</button></div>
+  <p><kbd>/</kbd> {{ t('Return to search') }}</p><p><kbd>J</kbd> {{ t('Next result') }}</p><p><kbd>K</kbd> {{ t('Previous result') }}</p>
+  <p>{{ t('Disable single keys in Preferences. Use the arrow keys for suggestions and gallery navigation.') }}</p>
+</dialog>
+<dialog #feedback class="panel" aria-label="{{ t('Report result') }}">
+  <div class="row end"><h2>{{ t('Report result') }}</h2><button aria-label="{{ t('Close') }}" (click)="feedback.close()">✕</button></div>
+  <label>{{ t('Category') }} <select [(ngModel)]="category">
+    <option value="irrelevant">{{ t('Irrelevant') }}</option><option value="broken">{{ t('Broken') }}</option><option value="unsafe">{{ t('Unsafe') }}</option>
+  </select></label>
+  <label>{{ t('Optional comment') }} <textarea rows="3" maxlength="500" [(ngModel)]="comment"></textarea></label>
+  <p>{{ t('Leave out private details. The operator receives the following for up to 30 days.') }}</p>
+  <div class="entry">{{ reportUrl }}<br />{{ t(category) }} · {{ comment.trim() }}</div>
+  <p role="status">{{ t(reportState()) }}</p>
+  <button class="go" [disabled]="sending() || reportState() === 'Report sent'" (click)="submitReport()">{{ t('Send report') }}</button>
+</dialog>
+@if (!term() && !preferences()) {
   <hearth-landscape />
 }
 <footer>
   Hearth Search · AGPL-3.0-only
-  <a href="/notices.txt">Licences</a>
+  <a href="/notices.txt">{{ t('Licences') }}</a>
   @if (config(); as c) {
-    <a [href]="c.source">Source code for this version ↗</a>
+    <a [href]="c.source">{{ t('Source code for this version ↗') }}</a>
   }
 </footer>
-<dialog #settings aria-label="Search settings">
+<dialog #settings aria-label="{{ t('Search settings') }}">
   <div class="row end">
-    <h2>Settings</h2>
-    <button aria-label="Close" (click)="settings.close()">✕</button>
+    <h2>{{ t('Settings') }}</h2>
+    <button aria-label="{{ t('Close') }}" (click)="settings.close()">✕</button>
   </div>
-  <p>Personalise Hearth Search.</p>
-  <button (click)="settings.close(); appearance.showModal()">Appearance</button>
-  <button (click)="settings.close(); sources.showModal()">Search source</button>
-  <button (click)="settings.close(); privacy.showModal()">Privacy</button>
+  <p>{{ t('Personalise Hearth Search.') }}</p>
+  <button (click)="settings.close(); appearance.showModal()">{{ t('Appearance') }}</button>
+  <button (click)="settings.close(); sources.showModal()">{{ t('Search source') }}</button>
+  <button (click)="settings.close(); privacy.showModal()">{{ t('Privacy') }}</button>
   @if (config()?.administration) {
-    <button routerLink="/admin" (click)="settings.close()">Administration</button>
+    <button routerLink="/admin" (click)="settings.close()">{{ t('Administration') }}</button>
   }
-  <label><input type="checkbox" [formControl]="safe" /> SafeSearch</label>
+  <label><input type="checkbox" [formControl]="safe" /> {{ t('SafeSearch') }}</label>
 </dialog>
-<dialog #appearance aria-label="Appearance">
+<dialog #appearance aria-label="{{ t('Appearance') }}">
   <div class="row end">
-    <h2>Appearance</h2>
-    <button aria-label="Close" (click)="appearance.close()">✕</button>
+    <h2>{{ t('Appearance') }}</h2>
+    <button aria-label="{{ t('Close') }}" (click)="appearance.close()">✕</button>
   </div>
-  <p>Choose how Hearth looks.</p>
+  <p>{{ t('Choose how Hearth looks.') }}</p>
   @for (choice of ['System', 'Light', 'Dark']; track choice) {
     <button [attr.aria-pressed]="theme.value === choice.toLowerCase()"
-      (click)="theme.setValue(choice.toLowerCase()); appearance.close()">{{ choice }}</button>
+      (click)="theme.setValue(choice.toLowerCase()); appearance.close()">{{ t(choice) }}</button>
   }
 </dialog>
-<dialog #privacy aria-label="Privacy">
+<dialog #privacy aria-label="{{ t('Privacy') }}">
   <div class="row end">
-    <h2>Privacy</h2>
-    <button aria-label="Close" (click)="privacy.close()">✕</button>
+    <h2>{{ t('Privacy') }}</h2>
+    <button aria-label="{{ t('Close') }}" (click)="privacy.close()">✕</button>
   </div>
-  <p>Suggestions use the local index. Live and Blended send queries to the selected engine via the configured gateway.</p>
-  <p>Searches can appear in browser history and server logs. Loading thumbnails contacts external sites.</p>
+  <p>{{ t('Suggestions use the local index. Live and Blended send queries to the selected engine via the configured gateway.') }}</p>
+  <p>{{ t('Searches can appear in browser history and server logs. Loading thumbnails contacts external sites.') }}</p>
   @if (config()?.clickMetrics) {
-    <p>This instance counts result clicks by position without recording the URL or query in the metric.</p>
+    <p>{{ t('This instance counts result clicks by position without recording the URL or query in the metric.') }}</p>
   }
 </dialog>
-<dialog #sources aria-label="Search source">
+<dialog #sources aria-label="{{ t('Search source') }}">
   <div class="row end">
-    <h2>Search source</h2>
-    <button aria-label="Close" (click)="sources.close()">✕</button>
+    <h2>{{ t('Search source') }}</h2>
+    <button aria-label="{{ t('Close') }}" (click)="sources.close()">✕</button>
   </div>
-  <p>Live sends your query to an external engine. Blended also searches your local index.</p>
+  <p>{{ t('Live sends your query to an external engine. Blended also searches your local index.') }}</p>
   @for (choice of ['Local', 'Live', 'Blended']; track choice) {
     <button [attr.aria-pressed]="mode === choice.toLowerCase()" [disabled]="choice !== 'Local' && !available().length"
-      (click)="selectMode(choice.toLowerCase()); sources.close()">{{ choice }}</button>
+      (click)="selectMode(choice.toLowerCase()); sources.close()">{{ t(choice) }}</button>
   }
   @if (!available().length) {
-    <p>No external engine configured for this category.</p>
+    <p>{{ t('No external engine configured for this category.') }}</p>
   }
 </dialog>
-<dialog #media aria-label="Media preview" (close)="preview = undefined">
-  <button (click)="media.close()">Close</button>
+<dialog #media class="gallery" aria-label="{{ t('Media preview') }}" (close)="preview = undefined; playing = false"
+  (keydown.arrowleft)="galleryKey($event,-1)" (keydown.arrowright)="galleryKey($event,1)"
+  (touchstart)="touchStart = $event.touches[0].clientX" (touchend)="swipe($event.changedTouches[0].clientX)">
+  <button (click)="media.close()">{{ t('Close') }}</button>
   @if (preview; as item) {
+    <div class="row end">
+      <button (click)="gallery(galleryIndex-1)">{{ t('← Previous') }}</button>
+      <span>{{ number(galleryIndex+1) }} / {{ number(results()?.results?.length || 0) }}</span>
+      <button (click)="gallery(galleryIndex+1)">{{ t('Next →') }}</button>
+    </div>
     <h2>{{ item.title || item.alt }}</h2>
-    @if (thumbnails && item.thumbnail) {
-      <img [src]="item.thumbnail" alt="Media preview" />
+    <p>{{ item.pageUrl }} · {{ item.source }}</p>
+    @if (item.width && item.height) { <p>{{ number(item.width) }} × {{ number(item.height) }}</p> }
+    @if (item.duration) { <p>{{ number(item.duration) }} s</p> }
+    @if (!thumbnails && item.thumbnail) {
+      <button (click)="thumbnails = true">{{ t('Load external thumbnails') }}</button>
     }
-    <p><a [href]="item.pageUrl">Visit page</a> · <a [href]="item.src">Open original</a></p>
+    @if (kind === 'videos') {
+      @if (!playable(item) || videoError) {
+        <p>{{ t('Preview unavailable. Visit the source to watch.') }}</p>
+      } @else if (!playing) {
+        <button class="go" (click)="playing = true">{{ t('Load video from external site') }}</button>
+      } @else {
+        <video controls [src]="item.src" (error)="videoError = true"></video>
+      }
+    }
+    @if (thumbnails && !playing && item.thumbnail) {
+      <img [src]="item.thumbnail" alt="{{ t('Media preview') }}" />
+    }
+    <p><a [href]="item.pageUrl">{{ t('Visit page') }}</a> · <a [href]="item.src">{{ t('Open original') }}</a></p>
   }
 </dialog>

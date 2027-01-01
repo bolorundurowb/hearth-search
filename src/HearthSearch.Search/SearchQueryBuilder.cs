@@ -1,4 +1,5 @@
 using HearthSearch.Core.Indexing;
+using HearthSearch.Core.Search;
 using Lucene.Net.Analysis;
 using Lucene.Net.Index;
 using Lucene.Net.Search;
@@ -16,7 +17,7 @@ internal sealed class SearchQueryBuilder(Analyzer analyzer, SafeSearchPolicy saf
         [(IndexFields.MediaText, 4f), .. PageFields];
 
     /// <summary>Returns null when the query contains nothing to search for.</summary>
-    public Query? Build(ParsedQuery parsed, string? mediaKind, bool safe, string? language)
+    public Query? Build(ParsedQuery parsed, string? mediaKind, bool safe, string? language, SearchFilters? filters = null)
     {
         var fields = mediaKind is null ? PageFields : MediaFields;
         var query = new BooleanQuery();
@@ -69,10 +70,22 @@ internal sealed class SearchQueryBuilder(Analyzer analyzer, SafeSearchPolicy saf
             query.Add(Filter(new TermQuery(new Term(IndexFields.MediaKind, mediaKind))), Occur.MUST);
         if (!string.IsNullOrWhiteSpace(language))
             query.Add(Filter(new TermQuery(new Term(IndexFields.Language, language.Trim().ToLowerInvariant()))), Occur.MUST);
+        if (filters?.Domain is { } domain)
+            query.Add(Filter(HostQuery(domain)), Occur.MUST);
+        if (filters?.From != null || filters?.To != null)
+        {
+            // Zero and negative timestamps identify undated documents.
+            long lower = Math.Max(1, filters.From is { } from ? Milliseconds(from, TimeOnly.MinValue) : 1);
+            long upper = filters.To is { } to ? Milliseconds(to, TimeOnly.MaxValue) : long.MaxValue;
+            query.Add(Filter(NumericRangeQuery.NewInt64Range(IndexFields.UpdatedAt, lower, upper, true, true)), Occur.MUST);
+        }
         if (safe)
             safeSearch.AddExclusions(query);
         return query;
     }
+
+    private static long Milliseconds(DateOnly day, TimeOnly time) =>
+        new DateTimeOffset(day.ToDateTime(time, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
 
     // One or two words must all match. Longer queries tolerate some missing words,
     // because the index keeps stop words and natural-language questions rarely match in full.

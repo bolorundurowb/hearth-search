@@ -22,6 +22,8 @@ The initial migration defines these tables.
 | query_events | Event ID, query, result count, latency, timestamp and optional click |
 | schema_migrations | Migration ID, checksum and application timestamp |
 
+Migration 3 creates `result_reports` with a random identifier, page address, category, optional comment, UTC creation time in Unix milliseconds and resolution flag. It is independent of the document outbox and does not require an index rebuild. Back up the database before upgrading. Older builds reject newer migration histories. See [retention and access](search-api.md#result-reports).
+
 Indexes support document version, canonical URL, due frontier work, expired leases, job status, incoming and outgoing links, pending index changes and query retention. Index changes deliberately retain document IDs independently of the current document row so deletion events can survive removal of the document. All timestamps in the document contract and migration history are Unix milliseconds.
 
 The Core document storage contract exposes URL lookup and version-aware upsert. Infrastructure binds every data value as a parameter and opens a fresh non-pooled connection for each operation. A newer document version and its outbox event commit atomically. An equal or older version returns false without an event. Unique canonical URLs prevent competing IDs for the same canonical URL.
