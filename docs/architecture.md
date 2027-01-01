@@ -38,7 +38,7 @@ flowchart LR
 
 ### Persistence and concurrency
 
-Embedded Turso 0.8.3 is the authoritative store for crawl jobs, documents, links, media and index changes. Its synchronous operations run on dedicated, bounded database workers. Callers await queue admission and completion. Write operations use explicit concurrent transactions, with fresh connections and bounded retries for conflicts.
+Embedded Turso 0.8.3 is the authoritative store for crawl jobs, documents, links, media and index changes. Its synchronous operations run on dedicated, bounded database workers. Callers await queue admission and completion. Write operations use explicit concurrent transactions, with fresh connections and bounded retries for conflicts. Read-only work uses an ordinary snapshot transaction, because a concurrent transaction writes to disk even when it changes nothing.
 
 Persist document updates and corresponding index changes atomically. Cancel queued work and check cancellation between bounded native operations. The [feasibility study](phase-0/turso-feasibility.md) records the evidence and remaining deployment-platform validation.
 
@@ -58,7 +58,7 @@ The browser frontend is a standalone Angular application with TypeScript, Angula
 
 ### Hosting and operations
 
-Host modules in one ASP.NET Core application with independently bounded workloads, typed options, cancellation, structured logs and telemetry. Preserve the database and index in persistent storage. The initial deployment model uses one application instance per local index. Container distribution is planned for Linux amd64 and arm64.
+Host modules in one ASP.NET Core application with independently bounded workloads, typed options, cancellation, structured logs and telemetry. Preserve the database and index in persistent storage. The initial deployment model uses one application instance per local index. The [operations guide](operations.md) covers configuration, backup, recovery and upgrades. Container distribution is planned for Linux amd64 and arm64.
 
 ## Maintaining this document
 

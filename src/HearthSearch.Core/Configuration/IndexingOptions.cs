@@ -20,6 +20,11 @@ public sealed class IndexingOptions : IValidatableOptions
     public TimeSpan CommitInterval { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Number of applied changes that triggers a durable commit before CommitInterval has passed.
+    /// </summary>
+    public int MaximumUncommittedChanges { get; set; } = 1000;
+
+    /// <summary>
     /// How often the background worker recomputes PageRank authority scores.
     /// </summary>
     public TimeSpan PageRankInterval { get; set; } = TimeSpan.FromHours(1);
@@ -59,6 +64,11 @@ public sealed class IndexingOptions : IValidatableOptions
         if (CommitInterval <= TimeSpan.Zero)
         {
             yield return "Indexing:CommitInterval must be greater than zero.";
+        }
+
+        if (MaximumUncommittedChanges < 1)
+        {
+            yield return "Indexing:MaximumUncommittedChanges must be at least 1.";
         }
 
         if (PageRankInterval <= TimeSpan.Zero)

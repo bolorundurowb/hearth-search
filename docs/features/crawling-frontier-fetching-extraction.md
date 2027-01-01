@@ -12,7 +12,7 @@ The [administration API](search-api.md#administration) schedules single-seed cra
 - **Host-aware leasing.** `LeaseAsync` recovers expired leases first, then leases due URLs from running jobs while rotating across hosts and enforcing `Crawling:PerHostConcurrency`. Within each host, URLs are ordered by descending priority and earliest due time.
 - **Leases, retries and recovery.** Each lease carries a unique token. `RenewAsync`, `CompleteAsync`, `FailAsync` and `ReleaseAsync` only succeed if the token still matches. Retryable failures use bounded exponential backoff with jitter (respecting server `Retry-After` delays when longer) up to `Crawling:MaximumAttempts`. `ReleaseAsync` returns unattempted work to the queue without incrementing the attempt count.
 - **Schema migration 2.** `FrontierSchedulingSchema` adds the `frontier_host` index on `crawl_frontier(status, host, priority DESC, due_at)` and the `accepted_urls` column on `crawl_jobs` to enforce page limits without scanning all frontier rows.
-- **Worker and connection handling.** Frontier operations run on a dedicated single-writer database worker queue and keep one idle connection open so Turso does not replay its transaction log on every operation.
+- **Worker and connection handling.** Frontier operations run on a dedicated single-writer database worker queue and keep one idle connection open so Turso does not replay its transaction log on every operation. When more than 1,000 URLs are due, the list of due hosts is reused for a short time instead of being read for every lease.
 
 ## Asynchronous HTTP fetching and crawl policies
 
@@ -37,7 +37,7 @@ The worker renews each lease halfway through `LeaseDuration`. On shutdown, it st
 
 The frontier writer verifies the token and commits the document, metadata, links, media, outbox event, in-scope discoveries and next due time together. Successful URLs return to pending after RefreshInterval (30 days by default), so continuous jobs remain running until paused or cancelled. A 304 advances fetched_at without a new version. Rate limits use the longer of Retry-After and frontier backoff.
 
-Restart tests cover expired tokens, malformed HTML, conditional refresh and media persistence. A scripted fetcher exercises a 429 followed by success. Destination tests cover explicit internal host exceptions and redirect restrictions.
+RecoveryTests kills the API during a fetch and checks that the next process finishes the crawl. It also checks that graceful shutdown leaves no leased URLs and does not count an interrupted attempt. Restart tests cover expired tokens, malformed HTML, conditional refresh and media persistence. A scripted fetcher exercises a 429 followed by success. Destination tests cover explicit internal host exceptions and redirect restrictions.
 
 ## Verification
 

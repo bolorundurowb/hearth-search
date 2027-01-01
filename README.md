@@ -50,39 +50,11 @@ The host applies database migrations before it accepts requests. Check [health a
 
 The application checks `HearthSearch.Core.Configuration` options at start-up. Invalid settings prevent it from starting. Use environment variables such as `Indexing__Path=/data/index` or command-line arguments such as `--Search:PageSize=25` to override defaults. Keep secrets in environment variables or a secret store.
 
-| Section | Setting | Starting value |
-|---|---|---:|
-| `Database` | `Path` | `data/hearth.db` |
-| | `BatchSize` | 100 |
-| | `MaximumBatchBytes` | 1048576 |
-| | `FlushInterval` | 250 ms |
-| | `ReadWorkers` | 2 |
-| | `WriteWorkers` | 4 |
-| | `QueueCapacity` | 16 |
-| `Indexing` | `Path` | `data/index` |
-| | `RefreshInterval` | 1 second |
-| | `CommitInterval` | 5 seconds |
-| `Crawling` | `GlobalFetchConcurrency` | 16 |
-| | `PerHostConcurrency` | 2 |
-| | `ParseWorkers` | min(4, logical CPU count) |
-| | `BoundedStageCapacity` | 256 |
-| | `RefreshInterval` | 30 days |
-| `Search` | `CandidateCount` | 200 |
-| | `PageSize` | 10 |
-| | `MediaResultLimit` | 60 |
-| | `MaximumQueryLength` | 256 |
-| | `MaximumConcurrentQueries` | logical CPU count |
-| | `CacheCapacity` | 1000 |
-| | `CacheDuration` | 5 minutes |
-| | `AdditionalSafeSearchTerms` | empty |
-| | `SafeSearchBlockedHosts` | empty |
-| `Telemetry` | `ServiceName` | `hearth-search` |
-| | `OtlpEndpoint` | unset (recorded but not exported) |
-| | `SampleRatio` | 1.0 |
+The [operations guide](docs/operations.md) lists every setting. It also covers deployment, secrets, monitoring, backup, recovery and upgrades.
 
 OpenTelemetry traces and metrics cover ASP.NET Core, outgoing HTTP calls made through `IHttpClientFactory`, and the shared `HearthSearch` activity source and meter defined in Core. Telemetry is exported over OTLP only when `Telemetry__OtlpEndpoint` is set to an `http` or `https` endpoint. Log levels follow the standard `Logging` configuration section, for example `Logging__LogLevel__Default=Debug`.
 
-The benchmark project measures transactional document writes by default. Append `-- --index` for Lucene indexing or `-- --search` for local queries. See [transactional persistence](docs/features/transactional-persistence.md) for the write workload and measured results.
+The benchmark project measures transactional document writes by default. Append `-- --index` for Lucene indexing, `-- --search` for local queries or `-- --mixed 10000 2 20 16` for two minutes of searches during a crawl. See the [mixed workload results](docs/features/mixed-workload.md) for the complete application.
 
 ```sh
 dotnet run --project tests/HearthSearch.Benchmarks --configuration Release

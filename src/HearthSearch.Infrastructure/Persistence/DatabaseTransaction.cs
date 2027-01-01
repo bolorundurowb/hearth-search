@@ -28,6 +28,17 @@ internal static class DatabaseTransaction
             }
         }, cancellationToken);
 
+    // Beginning and committing a concurrent transaction each flush to disk, even when nothing changed.
+    // A plain transaction gives the same consistent snapshot without that cost.
+    internal static T Read<T>(string path, Func<DbConnection, T> operation, CancellationToken cancellationToken) =>
+        Retry(() =>
+        {
+            using var connection = DatabaseConnection.Open(path);
+            DatabaseConnection.Execute(connection, "BEGIN");
+            try { return operation(connection); }
+            finally { DatabaseConnection.Execute(connection, "ROLLBACK"); }
+        }, cancellationToken);
+
     internal static T Retry<T>(Func<T> operation, CancellationToken cancellationToken)
     {
         const int maximumRetries = 16;

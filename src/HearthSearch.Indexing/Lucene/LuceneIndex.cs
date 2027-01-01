@@ -30,7 +30,9 @@ public sealed class LuceneIndex : IDisposable
         if (errors.Length > 0)
             throw new ArgumentException(string.Join(" ", errors), nameof(options));
 
-        directory = FSDirectory.Open(new DirectoryInfo(options.Path));
+        // Lucene.NET tracks every clone of a memory-mapped input in a weak table. Each query adds clones, so
+        // garbage collection pauses grew until they took 40% of elapsed time. Positional reads avoid this.
+        directory = new NIOFSDirectory(new DirectoryInfo(options.Path));
         try
         {
             ValidateSchema();

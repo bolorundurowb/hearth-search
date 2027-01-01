@@ -16,9 +16,16 @@ if (args is ["--search"])
     return;
 }
 
+if (args is ["--mixed", var documentCount, var minutes, var queriesPerSecond, var hostCount])
+{
+    await MixedBenchmark.RunAsync(int.Parse(documentCount), double.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture),
+        int.Parse(queriesPerSecond), int.Parse(hostCount));
+    return;
+}
+
 const int batchCount = 160;
 const int batchSize = 100;
-const int writers = 4;
+int writers = args is ["--writers", var writerCount] ? int.Parse(writerCount) : new DatabaseOptions().WriteWorkers;
 var directory = Directory.CreateTempSubdirectory("hearth-benchmark-");
 try
 {
@@ -28,7 +35,7 @@ try
         return;
     }
 
-    var options = new DatabaseOptions { Path = Path.Combine(directory.FullName, "hearth.db") };
+    var options = new DatabaseOptions { Path = Path.Combine(directory.FullName, "hearth.db"), WriteWorkers = writers };
     SchemaMigrator.Migrate(options.Path);
     await using var storage = new AsyncDocumentStorage(options);
     var body = new string('x', 1024);

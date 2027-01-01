@@ -31,7 +31,7 @@ Text fields use StandardAnalyzer with an empty stop-word set to preserve phrase 
 
 ## Lifecycle and integration
 
-The API registers one LuceneSearcherSource singleton managing LuceneIndex instances using IndexingOptions.Path (default data/index). The index opens an FSDirectory and owns a long-lived IndexWriter, analyser and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
+The API registers one LuceneSearcherSource singleton managing LuceneIndex instances using IndexingOptions.Path (default data/index). The index opens an NIOFSDirectory, which reads files by position instead of mapping them into memory. Lucene.NET tracks every copy of a memory-mapped input, and under sustained indexing this tracking caused long garbage collection pauses. See the [mixed workload](mixed-workload.md) for the comparison. The index owns a long-lived IndexWriter, analyser and SearcherManager. Upsert replaces a document by stable ID, and Delete removes it by ID. Commit makes writes durable. Refresh publishes an independent near-real-time reader snapshot; it does not commit data. An initial empty commit creates the schema metadata.
 
 Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. An overload also supplies the snapshot generation, which increases when a refresh publishes changes and is used to invalidate cached responses. It is not stable across restarts. Callers materialise results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
 
@@ -39,7 +39,7 @@ Search executes a synchronous callback with an acquired IndexSearcher and releas
 
 The API runs one IndexWorker after migration. It reads pending changes in sequence order on a dedicated Turso worker. Database BatchSize caps rows and MaximumBatchBytes limits estimated title and body bytes, allowing one oversized document for progress. Media is loaded separately in the same transaction. The latest recorded version fences older upserts and deletes, including previously acknowledged versions.
 
-Indexing RefreshInterval controls reader visibility. CommitInterval controls durability, with earlier commits for backlog and shutdown. Only committed batches receive processed_at timestamps. An interruption between commit and acknowledgement repeats stable-ID updates on restart. A failed batch stays pending and retries after one second. Persistent failures block later changes.
+Indexing RefreshInterval controls reader visibility. CommitInterval controls durability. The worker commits earlier when MaximumUncommittedChanges changes are waiting, and again at shutdown. Between commits it keeps applying new changes, so they become searchable without waiting for the disk. Only committed changes receive processed_at timestamps, which are written in bulk. An interruption between commit and acknowledgement repeats stable-ID updates on restart. A failed batch stays pending and retries after one second. Persistent failures block later changes.
 
 Use `GET /api/index/status` to check the active directory, Lucene commit number, schema and analyser versions, last acknowledged sequence and most recent pending count. Commit numbers apply within one directory. Stale event and failure counts reset when the process restarts. During a rebuild, the status shows how many documents the worker has scanned. The final count remains available until the next rebuild.
 
@@ -91,4 +91,4 @@ Windows x64, .NET 10.0.16, 20 logical processors, 10,000 synthetic documents wit
 | Index bytes | 854,326 |
 | Private process memory | 43,581,440 bytes |
 
-The synthetic corpus is highly repetitive and compresses well. Query measurements exercise direct Lucene term retrieval on a warm index without API, reranking, Turso or crawling. They are compatibility and foundation measurements; the mixed workload, relevance and Linux deployment validation are required later.
+The synthetic corpus is highly repetitive and compresses well. Query measurements exercise direct Lucene term retrieval on a warm index without API, reranking, Turso or crawling. The [mixed workload](mixed-workload.md) measures the complete application.

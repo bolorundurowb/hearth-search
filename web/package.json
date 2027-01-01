@@ -13,7 +13,11 @@
     "typescript": "6.0.3"
   },
   "scripts": {
-    "build": "ngc -p tsconfig.json && node build.mjs"
+    "build": "ngc -p tsconfig.json && node build.mjs",
+    "test": "node --test tests/browser.test.mjs"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
 }

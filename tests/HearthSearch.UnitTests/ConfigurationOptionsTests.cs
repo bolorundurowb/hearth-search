@@ -65,11 +65,13 @@ public sealed class ConfigurationOptionsTests
             Path = "",
             RefreshInterval = TimeSpan.Zero,
             CommitInterval = TimeSpan.FromSeconds(-1),
+            MaximumUncommittedChanges = 0,
         };
 
         Assert.Contains("Indexing:Path must not be empty.", options.Validate());
         Assert.Contains("Indexing:RefreshInterval must be greater than zero.", options.Validate());
         Assert.Contains("Indexing:CommitInterval must be greater than zero.", options.Validate());
+        Assert.Contains("Indexing:MaximumUncommittedChanges must be at least 1.", options.Validate());
     }
 
     [Fact]

@@ -59,7 +59,7 @@ Blended requests run local and live lookups concurrently. Within each page, norm
 
 ## Verification
 
-Run `dotnet test --solution HearthSearch.slnx -c Release`. BrowserTests exercises loopback HTTP and controlled gateway responses, including disabled engines, cancellation, timeout, saturation, circuit breaking, unsafe URLs and duplicate ranking. Before activating a real gateway, verify its enabled identifiers and test each permitted category with a non-sensitive query. Check the returned source and fallback header.
+Run `dotnet test --solution HearthSearch.slnx -c Release`. HttpContractTests checks operators, the exact fields of each response, suggestions, input errors and index status over HTTP. BrowserTests exercises loopback HTTP and controlled gateway responses, including disabled engines, cancellation, timeout, saturation, circuit breaking, unsafe URLs and duplicate ranking. Before activating a real gateway, verify its enabled identifiers and test each permitted category with a non-sensitive query. Check the returned source and fallback header.
 
 On Windows x64 with .NET 10.0.16 and 20 logical processors, `dotnet run -c Release --project tests/HearthSearch.Benchmarks -- --search` used 10,000 synthetic documents and 500 sequential uncached operations per case. The table compares the original reranker on the same branch with two runs after switching to numeric doc values. All values are p95 milliseconds.
 

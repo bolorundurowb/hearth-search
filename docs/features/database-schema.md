@@ -22,6 +22,8 @@ The initial migration defines these tables.
 | query_events | Event ID, query, result count, latency, timestamp and optional click |
 | schema_migrations | Migration ID, checksum and application timestamp |
 
+Migration 2 adds [frontier scheduling](crawling-frontier-fetching-extraction.md). Migration 3 rebuilds `index_changes` without `AUTOINCREMENT` and keeps its rows. `AUTOINCREMENT` only prevents the reuse of IDs after the newest rows are deleted. Hearth Search never deletes these rows, so new IDs still increase without it. Any future pruning must keep the newest row.
+
 Indexes support document version, canonical URL, due frontier work, expired leases, job status, incoming and outgoing links, pending index changes and query retention. Index changes deliberately retain document IDs independently of the current document row so deletion events can survive removal of the document. All timestamps in the document contract and migration history are Unix milliseconds.
 
 The Core document storage contract exposes URL lookup and version-aware upsert. Infrastructure binds every data value as a parameter and opens a fresh non-pooled connection for each operation. A newer document version and its outbox event commit atomically. An equal or older version returns false without an event. Unique canonical URLs prevent competing IDs for the same canonical URL.

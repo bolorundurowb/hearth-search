@@ -24,7 +24,7 @@ public sealed class IndexWorkerTests
             var doc = new StoredDocument("b", "https://b.test/", "b.test", "title", "body", "hash", 1, 1, 1);
             storage.Upsert(doc, token);
             await using var outbox = new IndexOutbox(database);
-            await outbox.AcknowledgeAsync(await outbox.ReadAsync(token), token);
+            await outbox.AcknowledgeAsync([.. (await outbox.ReadAsync(token)).Changes.Select(change => change.Sequence)], token);
             var last = await outbox.LastIdAsync(token);
             var scanned = Assert.Single(await outbox.ScanAsync("", last, token));
             storage.Upsert(doc with { Version = 2, Title = "changed" }, token);
@@ -139,6 +139,61 @@ public sealed class IndexWorkerTests
             Assert.NotEqual(name, recovered.Name);
             Assert.Equal(2, recovered.Current.Search(reader => reader.IndexReader.NumDocs, token));
             Assert.Equal(0, recovery.Status.Pending);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task ChangesBecomeSearchableBetweenCommitsAndTheLimitForcesACommit()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var database = new DatabaseOptions { Path = Path.Combine(directory.FullName, "test.db"), BatchSize = 1 };
+            SchemaMigrator.Migrate(database.Path, token);
+            var options = new IndexingOptions
+            {
+                Path = Path.Combine(directory.FullName, "index"),
+                RefreshInterval = TimeSpan.FromMilliseconds(50),
+                CommitInterval = TimeSpan.FromHours(1),
+                MaximumUncommittedChanges = 3
+            };
+            var storage = new DocumentStorage(database.Path);
+            void Store(string id) => storage.Upsert(
+                new StoredDocument(id, $"https://{id}.test/", $"{id}.test", "title", "body", "hash", 1, 1, 1), token);
+            await using var outbox = new IndexOutbox(database);
+            using var source = new LuceneSearcherSource(options);
+            using var worker = new IndexWorker(outbox, source, Options.Create(options), TimeProvider.System,
+                NullLogger<IndexWorker>.Instance);
+            async Task Searchable(int expected)
+            {
+                while (source.Current.Search(searcher => searcher.IndexReader.NumDocs, token) != expected)
+                    await Task.Delay(20, token);
+            }
+
+            Store("a");
+            await worker.StartAsync(token);
+            // The first start builds the index and acknowledges what it replayed.
+            while (worker.Status.Checkpoint != 1)
+                await Task.Delay(20, token);
+            Store("b");
+            await Searchable(2);
+            Store("c");
+            await Searchable(3);
+            Assert.Equal(2, (await outbox.ReadAsync(token)).Pending);
+
+            Store("d");
+            while (worker.Status.Checkpoint != 4)
+                await Task.Delay(20, token);
+            Assert.Equal(0, (await outbox.ReadAsync(token)).Pending);
+            await worker.StopAsync(token);
+            Assert.Equal(0, worker.Status.Failures);
         }
         finally
         {

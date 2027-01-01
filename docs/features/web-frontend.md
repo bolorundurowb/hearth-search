@@ -46,4 +46,18 @@ CI builds into the API's generated wwwroot. Hash routes keep client navigation s
 
 Chromium screenshots of the published application show the [desktop homepage](../design/search-home.png), [settings dialog](../design/search-settings.png), [web results](../design/web-results.png) and [mobile image results in dark mode](../design/mobile-images.png). The result pages use a local test site. External thumbnails remain off until requested.
 
+### Automated browser tests
+
+[The browser suite](../../web/tests/browser.test.mjs) starts the built API with a temporary database, crawls a local test site through the administration page and then uses the interface in an installed browser. It covers search types, operators, pagination, suggestions, keyboard use, dialogs, errors, index status, consent for external engines, saved preferences and rejected admin tokens. It also checks text contrast against WCAG AA, accessible names and sideways scrolling for each view in both themes at 1280 and 360 pixels.
+
+Build the web client and the Release API, then run:
+
+```sh
+npm --prefix web test
+```
+
+The suite uses Chrome. Set `HEARTH_TEST_BROWSER=msedge` to use Edge. CI runs it on Linux. It needs [playwright-core](https://github.com/microsoft/playwright) 1.66.1 (Apache-2.0, no dependencies), which is a development dependency and is not shipped. Automated checks do not replace a screen-reader review.
+
+### Design review
+
 See the [interface design prompt](../frontend-design-prompt.md) for planned screens and interaction states. Confirm layouts on mobile and desktop, keyboard and screen-reader interaction, WCAG AA contrast, theme persistence, search cancellation, partial failures, administrative authorisation, deep linking, and the version-specific corresponding-source link. Verify the production build, dependency audit and integration with the published ASP.NET Core application. In Chromium, search a crawled page, switch categories, toggle the theme and check administration on a narrow viewport. Open a shared live-search URL in a fresh tab and verify that it defaults to Local.

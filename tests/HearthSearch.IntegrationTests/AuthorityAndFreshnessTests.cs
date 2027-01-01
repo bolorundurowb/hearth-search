@@ -36,7 +36,7 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
         // Drain initial outbox entries so we can observe authority-triggered reindexing cleanly.
         await using var outbox = new IndexOutbox(dbOptions);
         var initialBatch = await outbox.ReadAsync(Token);
-        await outbox.AcknowledgeAsync(initialBatch, Token);
+        await outbox.AcknowledgeAsync([.. initialBatch.Changes.Select(change => change.Sequence)], Token);
 
         using (var connection = DatabaseConnection.Open(dbPath))
         {
@@ -68,6 +68,12 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
         Assert.NotNull(secondPublication);
         Assert.Equal(2, secondPublication.Generation);
         Assert.Equal(0, secondPublication.ReindexedCount);
+        using (var connection = DatabaseConnection.Open(dbPath))
+        using (var generations = connection.CreateCommand())
+        {
+            generations.CommandText = "SELECT COUNT(*) FROM search_authority WHERE generation < 2";
+            Assert.Equal(0L, Convert.ToInt64(generations.ExecuteScalar()));
+        }
 
         // Outbox reads the latest published authority scores for the reindexed documents.
         var reindexBatch = await outbox.ReadAsync(Token);

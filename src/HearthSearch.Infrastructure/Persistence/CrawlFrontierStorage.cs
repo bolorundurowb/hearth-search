@@ -11,6 +11,13 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
 {
     internal const int MaximumUrlLength = 2048;
 
+    // Listing hosts reads every due row. Small queues are always listed afresh. Larger ones reuse the
+    // list for a time proportional to their size, which keeps the cost to a small share of each second.
+    private const int SmallQueue = 1000;
+    private const int DueRowsPerSecondOfReuse = 15000;
+    private List<string> dueHosts = [];
+    private long dueHostsExpireAt;
+
     private string lastLeasedHost = "";
 
     // Turso replays its transaction log when the first connection in a process opens. Keeping one
@@ -39,7 +46,7 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
         }, cancellationToken);
 
     public CrawlJob? GetJob(string jobId, CancellationToken cancellationToken) =>
-        Write(connection => ReadJob(connection, jobId), cancellationToken);
+        ReadSnapshot(connection => ReadJob(connection, jobId), cancellationToken);
 
     public bool ChangeJobStatus(
         string jobId, CrawlJobStatus from, CrawlJobStatus to, CancellationToken cancellationToken) =>
@@ -67,7 +74,7 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
         Write(connection =>
         {
             LockJob(connection, jobId);
-            var job = ReadJob(connection, jobId)
+            var job = ReadJob(connection, jobId, countEntries: false)
                 ?? throw new InvalidOperationException("The crawl job does not exist.");
             return job.Status is CrawlJobStatus.Running or CrawlJobStatus.Paused
                 ? AddEntries(connection, jobId, job.Definition, entries, cancellationToken)
@@ -85,19 +92,17 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
             Read(connection, "SELECT host, COUNT(*) FROM crawl_frontier WHERE status = 'leased' GROUP BY host",
                 reader => active[reader.GetString(0)] = reader.GetInt32(1));
 
-            var hosts = new List<string>();
-            Read(connection, """
-                SELECT DISTINCT f.host FROM crawl_frontier f JOIN crawl_jobs j ON j.id = f.job_id
-                WHERE f.status = 'pending' AND f.due_at <= $now AND j.status = 'running'
-                """, reader => hosts.Add(reader.GetString(0)), ("$now", now));
+            if (dueHosts.Count == 0 || now >= dueHostsExpireAt)
+                ListDueHosts(connection, now);
 
             // Start after the host served last, so a small lease request does not
             // repeatedly favour the same hosts.
-            var rotation = hosts
+            var rotation = dueHosts
                 .Where(host => active.GetValueOrDefault(host) < options.PerHostConcurrency)
                 .OrderBy(host => string.CompareOrdinal(host, lastLeasedHost) <= 0)
                 .ThenBy(host => host, StringComparer.Ordinal)
-                .Take(maximum);
+                .Take(maximum)
+                .ToList();
 
             var candidates = new List<Queue<Candidate>>();
             foreach (string host in rotation)
@@ -113,6 +118,8 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
                     """, reader => queue.Enqueue(new Candidate(host, reader.GetString(0), reader.GetString(1),
                         reader.GetInt32(2), reader.GetInt32(3))),
                     ("$now", now), ("$host", host), ("$available", available));
+                if (queue.Count == 0)
+                    dueHosts.Remove(host);
                 candidates.Add(queue);
             }
 
@@ -174,6 +181,12 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
         return DatabaseTransaction.Write(path, operation, cancellationToken);
     }
 
+    private T ReadSnapshot<T>(Func<DbConnection, T> operation, CancellationToken cancellationToken)
+    {
+        idleConnection ??= DatabaseConnection.Open(path);
+        return DatabaseTransaction.Read(path, operation, cancellationToken);
+    }
+
     private TimeSpan RetryDelay(int attempt)
     {
         double maximum = Math.Min(options.RetryMaximumDelay.TotalMilliseconds,
@@ -200,6 +213,22 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
             LockJob(connection, jobId);
             CompleteJobIfFinished(connection, jobId);
         }
+    }
+
+    private void ListDueHosts(DbConnection connection, long now)
+    {
+        var hosts = new List<string>();
+        long dueRows = 0;
+        Read(connection, """
+            SELECT f.host, COUNT(*) FROM crawl_frontier f JOIN crawl_jobs j ON j.id = f.job_id
+            WHERE f.status = 'pending' AND f.due_at <= $now AND j.status = 'running' GROUP BY f.host
+            """, reader =>
+            {
+                hosts.Add(reader.GetString(0));
+                dueRows += reader.GetInt64(1);
+            }, ("$now", now));
+        dueHosts = hosts;
+        dueHostsExpireAt = dueRows <= SmallQueue ? now : now + dueRows * 1000 / DueRowsPerSecondOfReuse;
     }
 
     private CrawlLease TakeLease(DbConnection connection, Candidate candidate, long now)
@@ -314,7 +343,8 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
         url.IsAbsoluteUri && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps) &&
         url.UserInfo.Length == 0 && url.Fragment.Length == 0 && url.AbsoluteUri.Length <= MaximumUrlLength;
 
-    private static CrawlJob? ReadJob(DbConnection connection, string jobId)
+    // Counting reads every frontier row of the job, so callers that need only its definition or status skip it.
+    private static CrawlJob? ReadJob(DbConnection connection, string jobId, bool countEntries = true)
     {
         CrawlJob? job = null;
         string storedStatistics = "";
@@ -329,8 +359,8 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
                 job = new CrawlJob(jobId, definition, Enum.Parse<CrawlJobStatus>(reader.GetString(3), ignoreCase: true),
                     new CrawlStatistics(0, 0, 0, 0, 0));
             }, ("$id", jobId));
-        if (job is null)
-            return null;
+        if (job is null || !countEntries)
+            return job;
 
         return job with
         {

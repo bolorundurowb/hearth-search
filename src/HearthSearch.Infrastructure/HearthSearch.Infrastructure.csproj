@@ -2,6 +2,7 @@
   <ItemGroup>
     <PackageReference Include="Turso.Data.Sqlite.Provider" Version="[0.8.3]" />
     <ProjectReference Include="../HearthSearch.Core/HearthSearch.Core.csproj" />
+    <InternalsVisibleTo Include="HearthSearch.IntegrationTests" />
   </ItemGroup>
 </Project>
 
