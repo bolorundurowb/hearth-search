@@ -71,6 +71,16 @@ public sealed class BrowserTests
     }
 
     [Fact]
+    public async Task DuckDuckGoUsesTheConfiguredIdentifier()
+    {
+        var handler = new Gateway { DuckDuckGo = true };
+        using var provider = Create(handler);
+        var result = await provider.WebAsync("DuckDuckGo", new("bread"), CancellationToken.None);
+        Assert.Contains("engines=duckduckgo&", handler.Form);
+        Assert.Equal("DuckDuckGo", Assert.Single(result!.Results).Source);
+    }
+
+    [Fact]
     public async Task BlendingFusesDuplicateUrlsWithoutChangingLocalResults()
     {
         var handler = new Gateway();
@@ -131,6 +141,7 @@ public sealed class BrowserTests
         public int Requests;
         public bool Fail;
         public bool Stall;
+        public bool DuckDuckGo;
         public string Form = "";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -139,7 +150,8 @@ public sealed class BrowserTests
             if (request.RequestUri!.AbsolutePath == "/config")
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new
                 {
-                    engines = new[] { "google", "google images", "google videos" }.Select(name => new { name, enabled = true })
+                    engines = new[] { "google", "google images", "google videos", "duckduckgo" }
+                        .Select(name => new { name, enabled = name != "duckduckgo" || DuckDuckGo })
                 }) };
             if (Fail) return new(HttpStatusCode.ServiceUnavailable);
             if (Stall) await Task.Delay(Timeout.Infinite, token);

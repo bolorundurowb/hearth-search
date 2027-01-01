@@ -1,6 +1,8 @@
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Indexing;
 using Lucene.Net.Search;
+using Lucene.Net.Index;
+using Lucene.Net.Util;
 
 namespace HearthSearch.Search;
 
@@ -12,7 +14,7 @@ internal readonly record struct RankedCandidate(int DocId, string Id, double Sco
 internal sealed class CandidateReranker(SearchOptions options, TimeProvider timeProvider)
 {
     private const double MillisecondsPerDay = 86_400_000.0;
-    private static readonly HashSet<string> RankFields = [IndexFields.Id, IndexFields.Authority, IndexFields.UpdatedAt];
+    private sealed record Columns(NumericDocValues Authority, NumericDocValues UpdatedAt);
 
     public IReadOnlyList<RankedCandidate> Rerank(
         IndexSearcher searcher,
@@ -33,17 +35,26 @@ internal sealed class CandidateReranker(SearchOptions options, TimeProvider time
         double totalWeight = options.TextWeight + options.AuthorityWeight + options.FreshnessWeight;
         double decayRate = Math.Log(2.0) / options.FreshnessHalfLifeDays;
 
+        // Doc values belong to a single segment and must not be shared by concurrent queries.
+        var leaves = searcher.IndexReader.Leaves;
+        var columns = new Columns?[leaves.Count];
         var ranked = new RankedCandidate[candidates.Length];
         for (int i = 0; i < candidates.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var hit = candidates[i];
-            var document = searcher.Doc(hit.Doc, RankFields);
+            int segment = leaves.Count == 1 ? 0 : ReaderUtil.SubIndex(hit.Doc, leaves);
+            var leaf = leaves[segment];
+            var values = columns[segment] ??= new Columns(
+                leaf.AtomicReader.GetNumericDocValues(IndexFields.Authority),
+                leaf.AtomicReader.GetNumericDocValues(IndexFields.UpdatedAt));
+            int row = hit.Doc - leaf.DocBase;
 
-            string id = document.Get(IndexFields.Id);
+            // StableOrder already returned the identifier as the second sort key.
+            string id = ((BytesRef)((FieldDoc)hit).Fields[1]).Utf8ToString();
             double normText = maxBm25 > 0.0 ? Math.Clamp(hit.Score / maxBm25, 0.0, 1.0) : 0.0;
-            double authority = Math.Clamp(document.GetField(IndexFields.Authority)?.GetDoubleValue() ?? 0.0, 0.0, 1.0);
-            long updatedAt = document.GetField(IndexFields.UpdatedAt)?.GetInt64Value() ?? 0L;
+            double authority = Math.Clamp(BitConverter.Int64BitsToDouble(values.Authority.Get(row)), 0.0, 1.0);
+            long updatedAt = values.UpdatedAt.Get(row);
             double freshness = ComputeFreshness(updatedAt, nowMs, decayRate);
 
             double combined = (options.TextWeight * normText +

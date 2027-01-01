@@ -92,6 +92,8 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
         using var source = new LuceneSearcherSource(new IndexingOptions { Path = Path.Combine(directory.FullName, "index") });
         source.Current.Upsert(new IndexedDocument("low", 1, "https://example.org/low", "Hearth", "Hearth stove", [], "en", staleTimestamp, 0.1, []), Token);
         source.Current.Upsert(new IndexedDocument("fresh", 1, "https://example.org/fresh", "Hearth", "Hearth stove", [], "en", freshTimestamp, 0.1, []), Token);
+        // Force a second segment so global document IDs differ from segment-local rows.
+        source.Current.Refresh(Token);
         source.Current.Upsert(new IndexedDocument("auth", 1, "https://example.org/auth", "Hearth", "Hearth stove", [], "en", staleTimestamp, 1.0, []), Token);
         source.Current.Upsert(new IndexedDocument("both", 1, "https://example.org/both", "Hearth", "Hearth stove", [], "en", freshTimestamp, 1.0, []), Token);
         source.Current.Refresh(Token);
@@ -106,6 +108,8 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
         // With identical BM25 scores and default weights (0.70 text, 0.20 authority, 0.10 freshness):
         // both (auth=1, fresh=1) > auth (auth=1, fresh~0) > fresh (auth=0.1, fresh=1) > low (auth=0.1, fresh~0).
         Assert.Equal(["both", "auth", "fresh", "low"], ids);
+        Assert.Equal(1.0, response.Results[0].Score, 6);
+        Assert.Equal(0.82, response.Results[2].Score, 6);
     }
 
     public void Dispose() => directory.Delete(recursive: true);

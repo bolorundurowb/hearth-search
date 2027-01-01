@@ -44,4 +44,6 @@ CI builds into the API's generated wwwroot. Hash routes keep client navigation s
 
 ## Design and verification
 
+Chromium screenshots of the published application show the [desktop homepage](../design/search-home.png), [web results](../design/web-results.png) and [mobile image results in dark mode](../design/mobile-images.png). The result pages use a local test site. External thumbnails remain off until requested.
+
 See the [interface design prompt](../frontend-design-prompt.md) for planned screens and interaction states. Confirm layouts on mobile and desktop, keyboard and screen-reader interaction, WCAG AA contrast, theme persistence, search cancellation, partial failures, administrative authorisation, deep linking, and the version-specific corresponding-source link. Verify the production build, dependency audit and integration with the published ASP.NET Core application. In Chromium, search a crawled page, switch categories, toggle the theme and check administration on a narrow viewport. Open a shared live-search URL in a fresh tab and verify that it defaults to Local.

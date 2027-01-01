@@ -61,4 +61,14 @@ Blended requests run local and live lookups concurrently. Within each page, norm
 
 Run `dotnet test --solution HearthSearch.slnx -c Release`. BrowserTests exercises loopback HTTP and controlled gateway responses, including disabled engines, cancellation, timeout, saturation, circuit breaking, unsafe URLs and duplicate ranking. Before activating a real gateway, verify its enabled identifiers and test each permitted category with a non-sensitive query. Check the returned source and fallback header.
 
-On Windows x64 with .NET 10.0.16 and 20 logical processors, `dotnet run -c Release --project tests/HearthSearch.Benchmarks -- --search` used 10,000 synthetic documents and 500 sequential uncached operations per case. Local p95 was 3.14 ms for two words, 2.00 ms with a site filter, 4.04 ms for misspellings, 7.92 ms for images and 3.44 ms for autocomplete. A separate one-document loopback smoke test measured 0.57 ms p95 over 500 sequential warm HTTP requests after 50 warm-ups, including JSON decoding. These checks do not measure production concurrency or upstream latency.
+On Windows x64 with .NET 10.0.16 and 20 logical processors, `dotnet run -c Release --project tests/HearthSearch.Benchmarks -- --search` used 10,000 synthetic documents and 500 sequential uncached operations per case. The table compares the original reranker on the same branch with two runs after switching to numeric doc values. All values are p95 milliseconds.
+
+| Operation | Stored fields | Column reads | Repeat |
+| --- | ---: | ---: | ---: |
+| Two words | 8.400 | 3.939 | 3.165 |
+| Word and site | 1.966 | 3.620 | 2.072 |
+| Misspelling | 3.726 | 4.620 | 3.786 |
+| Images | 7.460 | 7.381 | 7.215 |
+| Autocomplete | 4.494 | 4.144 | 4.528 |
+
+Two-word latency improved in both samples. Other cases varied and do not establish a general speed-up. A separate one-document loopback smoke test measured 0.53 ms p95 over 500 sequential cached HTTP requests after 50 warm-ups, including JSON decoding. These checks do not measure production concurrency or upstream latency.
