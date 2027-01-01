@@ -32,7 +32,15 @@ The API registers one lazily constructed LuceneIndex singleton using IndexingOpt
 
 Search executes a synchronous callback with an acquired IndexSearcher and releases it in a finally block. Callers materialize results within the callback and must not retain the searcher or its reader. A refreshed searcher can coexist with active queries on the previous reader. Dispose waits for current operations, closes the searcher manager and discards uncommitted writes through writer rollback. The caller must explicitly commit before durable acknowledgement. Lucene enforces a single writer per directory.
 
-These are low-level indexing and search primitives. The durable outbox worker will enforce stale-version rejection, commit checkpoints and replay. Independent scheduled refresh/commit, bounded query admission, full generation switching, rebuild, endpoints and readiness checks are subsequent issues.
+## Incremental indexing
+
+The API runs one IndexWorker after migration. It reads pending changes in sequence order on a dedicated Turso worker. Database BatchSize caps rows and MaximumBatchBytes limits estimated title and body bytes, allowing one oversized document for progress. Media is loaded separately in the same transaction. The latest recorded version fences older upserts and deletes, including previously acknowledged versions.
+
+Indexing RefreshInterval controls reader visibility. CommitInterval controls durability, with earlier commits for backlog and shutdown. Only committed batches receive processed_at timestamps. An interruption between commit and acknowledgement repeats stable-ID updates on restart. A failed batch stays pending and retries after one second. Persistent failures block later changes.
+
+GET /api/index/status returns the Lucene commit generation, schema and analyzer versions, acknowledged sequence checkpoint, pending event count at last sampling, and process-local stale and failure counts. Rebuild and generation switching are tracked in #16.
+
+Integration tests reopen a committed index before acknowledgement, replay changes, reject a stale delete and verify reader visibility before durable acknowledgement. The Windows x64 Release index benchmark processed 10,000 documents including commit and refresh in 1.650 seconds (6,059 documents/s), with p95 of 0.030 ms for 500 top-ten queries. This measures Lucene directly.
 
 ## Dependency review
 

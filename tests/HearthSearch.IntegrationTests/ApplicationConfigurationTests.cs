@@ -65,7 +65,7 @@ public sealed class ApplicationConfigurationTests : IDisposable
     [Fact]
     public async Task TelemetryRecordsHearthSearchActivities()
     {
-        await using var app = Program.BuildApplication(["--urls", "http://127.0.0.1:0", "--Database:Path", Path.Combine(directory, "hearth.db")]);
+        await using var app = Program.BuildApplication(["--Indexing:Path", Path.Combine(directory, "index"), "--urls", "http://127.0.0.1:0", "--Database:Path", Path.Combine(directory, "hearth.db")]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await app.StartAsync(timeout.Token);
 
