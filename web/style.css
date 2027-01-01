@@ -220,6 +220,17 @@ dialog::backdrop {
 dialog button {
   width: 100%;
 }
+header .label {
+  text-transform: capitalize;
+}
+header button, dialog button {
+  min-height: 40px;
+}
+dialog button[aria-pressed='true']::after {
+  content: '✓';
+  margin-left: auto;
+  color: var(--red);
+}
 dialog h2 {
   margin: 0;
   font: bold 26px 'Plus Jakarta Sans';

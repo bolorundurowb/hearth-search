@@ -14,7 +14,7 @@ The prototype uses sample records, simulated Live and Blended searches and a fix
 | Search field, controls, body and snippets | Instrument Sans | Regular text and stronger action labels |
 | URLs, timestamps and keyboard hints | Geist Mono | Compact technical details |
 
-Use the flame icon with one centred wordmark, a short tagline, a prominent search field and the layered landscape on the homepage. Place the source selector and privacy explanation together. Default to Local. Name the provider before sending a query externally and never switch to Live automatically.
+Use the flame icon with one centred wordmark, a short tagline, a prominent search field and the layered landscape on the homepage. Keep the moon and current theme beside the sliders icon and Settings in the top right. Hide only the theme label on small screens. The moon opens Appearance directly. Settings also provides search source, privacy, SafeSearch and administration when enabled. Place the source selector and privacy explanation together. Default to Local. Name the provider before sending a query externally and never switch to Live automatically.
 
 On results pages, replace the landscape with a compact header. Use a single column with blue linked titles, gold match highlights, subtle separators and a single result count. Show freshness where available and identify the source of each blended result. Keep search categories, filters and source selection usable on narrow screens.
 
@@ -44,6 +44,6 @@ CI builds into the API's generated wwwroot. Hash routes keep client navigation s
 
 ## Design and verification
 
-Chromium screenshots of the published application show the [desktop homepage](../design/search-home.png), [web results](../design/web-results.png) and [mobile image results in dark mode](../design/mobile-images.png). The result pages use a local test site. External thumbnails remain off until requested.
+Chromium screenshots of the published application show the [desktop homepage](../design/search-home.png), [settings dialog](../design/search-settings.png), [web results](../design/web-results.png) and [mobile image results in dark mode](../design/mobile-images.png). The result pages use a local test site. External thumbnails remain off until requested.
 
 See the [interface design prompt](../frontend-design-prompt.md) for planned screens and interaction states. Confirm layouts on mobile and desktop, keyboard and screen-reader interaction, WCAG AA contrast, theme persistence, search cancellation, partial failures, administrative authorisation, deep linking, and the version-specific corresponding-source link. Verify the production build, dependency audit and integration with the published ASP.NET Core application. In Chromium, search a crawled page, switch categories, toggle the theme and check administration on a narrow viewport. Open a shared live-search URL in a fresh tab and verify that it defaults to Local.

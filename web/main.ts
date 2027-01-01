@@ -193,6 +193,11 @@ class Search {
   available() {
     return this.config()?.engines.filter((e) => e[this.kind]) || [];
   }
+  selectMode(mode: string) {
+    this.mode = mode;
+    if (mode === 'local') this.engine = '';
+    else if (!this.available().some((e) => e.name === this.engine)) this.engine = this.available()[0]?.name || '';
+  }
   applyTheme() {
     const t = this.theme.value;
     if (t === 'system') delete document.documentElement.dataset['theme'];

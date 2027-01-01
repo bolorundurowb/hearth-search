@@ -1,10 +1,20 @@
 <header>
   <div class="row"><i class="dot" [class.pending]="status() !== 'Local index ready'"></i>{{ status() }}</div>
   <div class="row">
-    @if (config()?.administration) {
-      <a routerLink="/admin">Administration</a>
-    }
-    <button (click)="settings.showModal()">⚙ Settings</button>
+    <button aria-label="Change theme, currently {{ theme.value }}" aria-haspopup="dialog" (click)="appearance.showModal()">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+        <path d="M21 12.7A9 9 0 1 1 11.3 3 7 7 0 0 0 21 12.7Z" />
+      </svg>
+      <span class="label">{{ theme.value }}</span>
+    </button>
+    <button aria-haspopup="dialog" (click)="settings.showModal()">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+        <path d="M4 6h16M4 18h16M8 3v6m8 6v6" />
+      </svg>
+      Settings
+    </button>
   </div>
 </header>
 <main>
@@ -76,7 +86,7 @@
       #source
       aria-label="Source"
       [value]="mode"
-      (change)="mode = source.value; engine = available()[0]?.name || ''"
+      (change)="selectMode(source.value)"
     >
       <option value="local">Local index</option>
       <option value="live" [disabled]="!available().length">Live</option>
@@ -177,16 +187,47 @@
     <h2>Settings</h2>
     <button aria-label="Close" (click)="settings.close()">✕</button>
   </div>
-  <label
-    >Theme
-    <select [formControl]="theme">
-      <option value="system">System</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </select></label
-  >
+  <p>Personalise Hearth Search.</p>
+  <button (click)="settings.close(); appearance.showModal()">Appearance</button>
+  <button (click)="settings.close(); sources.showModal()">Search source</button>
+  <button (click)="settings.close(); privacy.showModal()">Privacy</button>
+  @if (config()?.administration) {
+    <button routerLink="/admin" (click)="settings.close()">Administration</button>
+  }
   <label><input type="checkbox" [formControl]="safe" /> SafeSearch</label>
-  <p>Suggestions use the local index. External search requires a configured engine and your selection.</p>
+</dialog>
+<dialog #appearance aria-label="Appearance">
+  <div class="row end">
+    <h2>Appearance</h2>
+    <button aria-label="Close" (click)="appearance.close()">✕</button>
+  </div>
+  <p>Choose how Hearth looks.</p>
+  @for (choice of ['System', 'Light', 'Dark']; track choice) {
+    <button [attr.aria-pressed]="theme.value === choice.toLowerCase()"
+      (click)="theme.setValue(choice.toLowerCase()); appearance.close()">{{ choice }}</button>
+  }
+</dialog>
+<dialog #privacy aria-label="Privacy">
+  <div class="row end">
+    <h2>Privacy</h2>
+    <button aria-label="Close" (click)="privacy.close()">✕</button>
+  </div>
+  <p>Suggestions use the local index. Live and Blended send queries to the selected engine via the configured gateway.</p>
+  <p>Searches can appear in browser history and server logs. Loading thumbnails contacts external sites.</p>
+  @if (config()?.clickMetrics) {
+    <p>This instance counts result clicks by position without recording the URL or query in the metric.</p>
+  }
+</dialog>
+<dialog #sources aria-label="Search source">
+  <div class="row end">
+    <h2>Search source</h2>
+    <button aria-label="Close" (click)="sources.close()">✕</button>
+  </div>
+  <p>Live sends your query to an external engine. Blended also searches your local index.</p>
+  @for (choice of ['Local', 'Live', 'Blended']; track choice) {
+    <button [attr.aria-pressed]="mode === choice.toLowerCase()" [disabled]="choice !== 'Local' && !available().length"
+      (click)="selectMode(choice.toLowerCase()); sources.close()">{{ choice }}</button>
+  }
   @if (!available().length) {
     <p>No external engine configured for this category.</p>
   }
