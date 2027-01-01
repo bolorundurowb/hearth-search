@@ -23,7 +23,7 @@ Core has no infrastructure dependencies. Infrastructure, Crawling, Indexing and 
 
 ```mermaid
 flowchart LR
-    UI[Web client] --> API[API]
+    UI[Angular browser client] --> API[API]
     API --> Crawler[Crawl scheduler and workers]
     Crawler --> DB[(Embedded Turso)]
     DB --> Changes[Durable index changes]
@@ -49,6 +49,10 @@ Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsi
 Lucene.NET is a rebuildable derived index. The [index schema and lifecycle](features/lucene-index-schema.md) define persistent fields, analyzer and schema metadata, stable identity, explicit BM25 and independent refresh and commit primitives. Process durable index changes using stable document identifiers and versions. Commit the index before acknowledging changes in Turso and replay safely after a crash. Rebuild in a separate generation, catch up and activate atomically while existing readers finish.
 
 Use bounded BM25 retrieval and top-K reranking with authority and freshness. Keep local queries independent of external provider calls, and make live search optional. Sanitize extracted content and generated snippets.
+
+### Web frontend
+
+The planned browser frontend is a standalone Angular application with TypeScript, Angular Router, Signals, RxJS and typed HttpClient services. Angular provides consistent component, routing and form conventions for search and administrative workflows. Keep API contracts at the service boundary, use shared brand tokens and lazy-load administration routes to limit the initial search bundle. ASP.NET Core serves the compiled browser assets and same-origin REST endpoints. Node.js is a development and build dependency. See the [frontend feature plan](features/web-frontend.md).
 
 ### Hosting and operations
 

@@ -187,7 +187,11 @@ Support local-only, live-only and blended modes. Normalize URLs and deduplicate,
 
 ## 8. Web API and frontend
 
-Build an independent HTML/CSS/JS frontend served by ASP.NET Core, using Hearth Search branding and the supplied icon. Preserve existing search response fields and route compatibility. Proposed routes, subject to source inventory:
+Build a standalone Angular single-page application using TypeScript, Angular CLI, standalone components, Angular Router, Signals for local reactive state, RxJS for asynchronous request flows and Angular HttpClient for typed REST integration. Use semantic HTML and CSS with the supplied Hearth Search branding and theme tokens. Lazy-load administration routes to keep the initial search experience lightweight.
+
+Pin a supported Angular release and compatible Node.js, TypeScript and RxJS versions when scaffolding the frontend. Commit the npm lockfile, use reproducible builds and audit frontend dependencies and redistributed assets. Serve the compiled browser assets from ASP.NET Core with same-origin API requests and client-route fallback that preserves API and health endpoint handling. Node.js is required for development and build stages only. See the [frontend feature plan](docs/features/web-frontend.md) and [interface design prompt](docs/frontend-design-prompt.md).
+
+Preserve existing search response fields and route compatibility. Proposed routes, subject to source inventory:
 
 | Method | Route | Purpose |
 |---|---|---|
@@ -227,7 +231,7 @@ Secrets come from environment variables or secret stores. Run with a persistent 
 
 ### Container image
 
-Deliver a root Dockerfile, .dockerignore and compose.yaml as part of the application. Build a single OCI image with a multi-stage Dockerfile using the .NET 10 SDK for restore and publish and the ASP.NET Core runtime for execution. Use a glibc-based Linux runtime initially to maximize compatibility with Turso native libraries. Publish release builds for Linux amd64 and arm64, verifying Turso client and Lucene.NET compatibility on both platforms.
+Deliver a root Dockerfile, .dockerignore and compose.yaml as part of the application. Build a single OCI image with a multi-stage Dockerfile using Node.js for the Angular production build, the .NET 10 SDK for restore and publish and the ASP.NET Core runtime for execution. Include the compiled Angular browser assets in the application publish output. Use a glibc-based Linux runtime initially to maximize compatibility with Turso native libraries. Publish release builds for Linux amd64 and arm64, verifying Turso client and Lucene.NET compatibility on both platforms.
 
 - Run as an unprivileged application user, listen on port 8080 and use an exec-form entrypoint for graceful signal handling.
 - Include compiled application, static assets and required native libraries. Exclude source, test fixtures, database files, tokens and local indexes.
@@ -311,7 +315,7 @@ Initial GitHub repository configuration:
 | 2 | Build durable frontier, scheduler, async fetch, extraction, media and deduplication. Test restart and crawl policies. | 2–3 days |
 | 3 | Implement outbox, Lucene schema, incremental writer and rebuild recovery. Prove concurrent index/search. | 2–3 days |
 | 4 | Implement search operators, BM25, PageRank, freshness, two-stage ranking, snippets and media search. | 2–3 days |
-| 5 | Integrate API, frontend, autocomplete and live provider. Pass contract tests. | 1–2 days |
+| 5 | Integrate API, Angular frontend, autocomplete and live provider. Pass frontend build, interaction and API contract tests. | 1–2 days |
 | 6 | Benchmark, tune, test recovery and document configuration. | 2–3 days |
 | 7 | Package Docker image, build CI and dual-registry release workflows, test both architectures and perform release dry run. | 1–2 days |
 

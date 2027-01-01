@@ -26,4 +26,6 @@ Distinguish implemented behavior from proposed work. Link related documents and 
 - [Database schema and migrations](features/database-schema.md)
 - [Transactional persistence and fixture import](features/transactional-persistence.md)
 - [Lucene.NET index schema and compatibility](features/lucene-index-schema.md)
+- [Angular web frontend (planned)](features/web-frontend.md)
+- [Frontend interface design prompt](frontend-design-prompt.md)
 - [Local search](features/local-search.md)
