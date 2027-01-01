@@ -97,7 +97,7 @@ Results on Windows x64, .NET 10.0.16 and 20 logical processors, with 10,000 synt
 | Images | 5.577 ms | 8.722 ms | 11.050 ms |
 | Autocomplete | 0.751 ms | 4.747 ms | 6.129 ms |
 
-These figures do not include HTTP, crawling or concurrent load. [Issue 28](https://github.com/bolorundurowb/hearth-search/issues/28) covers the full workload.
+These figures do not include HTTP, crawling or concurrent load. The [mixed workload](mixed-workload.md) measures searches over HTTP during a crawl.
 
 ## Known limitations
 

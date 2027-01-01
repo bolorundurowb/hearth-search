@@ -104,11 +104,11 @@ flowchart LR
 
 ## 3. Turso persistence
 
-Use embedded Turso Database as the authoritative data store, with the official `Turso.Data.Sqlite.Provider` version 0.8.3 and its pinned managed and native dependencies. The [Phase 0 feasibility experiment](phase-0/turso-feasibility.md) verified concurrent reads and overlapping MVCC writes on Windows x64, atomic document/outbox writes, rollback, idempotent replay and conflict recovery. Linux amd64 and arm64 require runtime validation before release.
+Use embedded Turso Database as the authoritative data store, with the official `Turso.Data.Sqlite.Provider` version 0.8.3 and its pinned managed and native dependencies. The [Phase 0 feasibility experiment](phase-0/turso-feasibility.md) verified concurrent reads and overlapping MVCC writes on Windows x64, atomic document/outbox writes, rollback, idempotent replay and conflict recovery. The [mixed workload benchmark](features/mixed-workload.md) exercises the provider on Linux amd64. Linux arm64 requires runtime validation before release.
 
 The embedded provider executes database calls synchronously. This is an accepted architectural trade-off. Keep the crawler, API and indexer asynchronous by submitting database work to independently bounded read and write queues serviced by dedicated database threads. Await queue admission and completion at the calling layer. Avoid executing blocking database work on request or general thread-pool threads. Start with four write workers and two read workers based on the experiment; measure and tune under the full application workload.
 
-The [transactional persistence feature](features/transactional-persistence.md) implements bounded document read and write workers, atomic batches, conflict retries and repeatable fixture imports. Benchmarking shows significant full-schema writer contention and informs subsequent tuning.
+The [transactional persistence feature](features/transactional-persistence.md) implements bounded document read and write workers, atomic batches, conflict retries and repeatable fixture imports. The writer contention seen in early benchmarks came mainly from `AUTOINCREMENT` on `index_changes`, which migration 3 removes.
 
 Each database work item owns its connection and transaction on its worker thread. Enable MVCC, use explicit `BEGIN CONCURRENT` for writes, and open a fresh non-pooled connection for each conflict retry. Retry the entire idempotent transaction with bounded backoff and jitter. Apply backpressure through both item and byte limits. Cancel queued work before execution and check cancellation between bounded operations and retry attempts. A running native call cannot be reliably interrupted, so keep operations small, allow active transactions to finish or roll back safely, and avoid acknowledging accepted work before a durable commit. Shut down by stopping admission, draining bounded work within the deadline and recovering outstanding durable work at restart.
 
@@ -116,7 +116,7 @@ Each database work item owns its connection and transaction on its worker thread
 
 - Demonstrate independent concurrent readers and overlapping MVCC writers with bounded concurrency, parameter binding and transaction/rollback integrity (verified in Phase 0).
 - Validate pre-execution cancellation and document native in-flight cancellation limits (verified in Phase 0). Implement bounded queues, dedicated workers and asynchronous caller-facing completion in Phase 1.
-- Use stable keys and document versions, test conflict retries, uniqueness, atomic page-plus-outbox writes and lost-acknowledgement recovery (committed replay verified in Phase 0; actual crash injection remains required).
+- Use stable keys and document versions, test conflict retries, uniqueness, atomic page-plus-outbox writes and lost-acknowledgement recovery (committed replay verified in Phase 0; RecoveryTests and IndexWorkerTests now stop real processes at these points).
 - Measure p50/p95/p99 latency, throughput, memory and errors under realistic batches. Repeat on deployment platforms and during mixed application workloads.
 
 ### Logical schema
