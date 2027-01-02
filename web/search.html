@@ -5,9 +5,6 @@
   <div class="row"><i class="dot" [class.pending]="status() !== 'Local index ready'"></i>{{ t(status()) }}</div>
   }
   <div class="row">
-    @if (!preferences()) {
-      <a class="pref-link" routerLink="/" [queryParams]="{view:'preferences'}" queryParamsHandling="merge">{{ t('Preferences') }}</a>
-    }
     <button aria-label="{{ t('Change theme, currently') }} {{ t(theme.value) }}" aria-haspopup="dialog" (click)="appearance.showModal()">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
@@ -15,13 +12,15 @@
       </svg>
       <span class="label">{{ t(theme.value) }}</span>
     </button>
-    <button aria-haspopup="dialog" (click)="settings.showModal()">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
-        <path d="M4 6h16M4 18h16M8 3v6m8 6v6" />
-      </svg>
-      {{ t('Settings') }}
-    </button>
+    @if (!preferences()) {
+      <a class="pref-link" routerLink="/" [queryParams]="{view:'preferences'}" queryParamsHandling="merge">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+          <path d="M4 6h16M4 18h16M8 3v6m8 6v6" />
+        </svg>
+        {{ t('Preferences') }}
+      </a>
+    }
   </div>
 </header>
 @if (device.unavailable()) {
@@ -33,13 +32,6 @@
     <p>{{ t('Stored in this browser on this device. Anyone sharing it can see saved items and history.') }}</p>
     <div class="panel">
       <h2>{{ t('Appearance and privacy') }}</h2>
-      <label>{{ t('Theme') }}
-        <select [formControl]="theme">
-          @for (choice of ['system','light','dark']; track choice) {
-            <option [value]="choice">{{ t(choice[0].toUpperCase() + choice.slice(1)) }}</option>
-          }
-        </select>
-      </label>
       <label>{{ t('Interface language') }}
         <select [value]="locale()" (change)="setLanguage($any($event.target).value)">
           <option value="en-NG">English (Nigeria)</option>
@@ -79,6 +71,7 @@
     </div>
     <div class="row end">
       <button (click)="reset()">{{ t('Reset preferences') }}</button>
+      <button aria-haspopup="dialog" (click)="settings.showModal()">{{ t('Settings') }}</button>
       <button class="go" (click)="library.showModal()">{{ t('Saved and recent') }}</button>
     </div>
     <p role="status">{{ t(message()) }}</p>
@@ -166,9 +159,6 @@
       </select>
     } @else {
       <small>{{ t('Queries stay on this instance') }}</small>
-    }
-    @if (term()) {
-      <button (click)="settings.showModal()">SafeSearch {{ t(safe.value ? 'on' : 'off') }}</button>
     }
   </div>
   <div class="actions">
@@ -286,20 +276,23 @@
   <div class="row end"><h2>{{ t('Saved and recent') }}</h2><button aria-label="{{ t('Close') }}" (click)="library.close()">✕</button></div>
   <p>{{ t('Stored on this device. Reopened searches use the local index.') }}</p>
   @for (list of lists; track list) {
-    <h3>{{ t(list === 'saved' ? 'Saved' : 'Recent searches') }}</h3>
+    <div class="row end section-head">
+      <h3>{{ t(list === 'saved' ? 'Saved' : 'Recent searches') }}</h3>
+      @if (device[list].length) { <button class="link-btn" (click)="device.remove(list)">{{ t('Clear all') }} {{ t(list) }}</button> }
+    </div>
     @for (item of device[list]; track item) {
       <div class="entry">
-        @if (item.url) { <a [href]="item.url">{{ item.name }}</a> }
-        @else { <button (click)="library.close(); reopen(item)">{{ item.name }}</button> }
-        <small>{{ item.url || item.query }} · {{ t(item.kind) }} · {{ date(item.time) }}
-          @if (item.query) { {{ describe(item.filters) }} }</small>
-        <div class="row end">
+        <div class="entry-main">
+          @if (item.url) { <a [href]="item.url">{{ item.name }}</a> }
+          @else { <button class="entry-title" (click)="library.close(); reopen(item)">{{ item.name }}</button> }
+          <small>@if (item.url || item.name !== item.query) { {{ item.url || item.query }} · }{{ t(item.kind) }} · {{ date(item.time) }}@if (item.query && describe(item.filters)) { · {{ describe(item.filters) }} }</small>
+        </div>
+        <div class="entry-actions">
           @if (list === 'saved') { <button (click)="rename(item)">{{ t('Rename') }}</button> }
           <button (click)="device.remove(list,$index)">{{ t('Remove') }}</button>
         </div>
       </div>
-    } @empty { <p>{{ t('No items yet.') }}</p> }
-    @if (device[list].length) { <button (click)="device.remove(list)">{{ t('Clear all') }} {{ t(list) }}</button> }
+    } @empty { <p class="empty">{{ t('No items yet.') }}</p> }
   }
   <p>{{ t('Manage recording in Preferences. Shared devices expose your history to other users.') }}</p>
 </dialog>
@@ -335,11 +328,10 @@
     <button aria-label="{{ t('Close') }}" (click)="settings.close()">✕</button>
   </div>
   <p>{{ t('Personalise Hearth Search.') }}</p>
-  <button (click)="settings.close(); appearance.showModal()">{{ t('Appearance') }}</button>
   <button (click)="settings.close(); sources.showModal()">{{ t('Search source') }}</button>
   <button (click)="settings.close(); privacy.showModal()">{{ t('Privacy') }}</button>
   <button routerLink="/admin" (click)="settings.close()">{{ t('Administration') }}</button>
-  <label><input type="checkbox" [formControl]="safe" /> {{ t('SafeSearch') }}</label>
+  <p>{{ t('Default SafeSearch') }}: {{ t((config()?.defaultSafeSearch ?? true) ? 'on' : 'off') }}</p>
 </dialog>
 <dialog #appearance aria-label="{{ t('Appearance') }}">
   <div class="row end">
