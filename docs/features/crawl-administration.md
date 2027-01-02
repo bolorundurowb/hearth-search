@@ -78,12 +78,13 @@ All endpoints need the administration token. Responses are not cached.
   "maximumDepth": 3,
   "intervalHours": 24,
   "includeSubdomains": false,
+  "allowExternal": false,
   "exclusions": ["/private/"],
   "nextVisit": "2027-01-02T08:00:00Z"
 }
 ```
 
-Only `seed` is required. Without `intervalHours`, the job uses `Crawling:RefreshInterval`.
+Only `seed` is required. Without `intervalHours`, the job uses `Crawling:RefreshInterval`. Set `allowExternal` to `true` to follow eligible public links onto other hosts. Existing jobs keep the scope stored when they were created. Schedule edits keep that stored external-host setting.
 
 ## Stored data
 

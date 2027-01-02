@@ -25,7 +25,7 @@ internal static class CrawlManagementEndpoints
         if (paths.Any(path => string.IsNullOrEmpty(path) || path.Length > 256 || !path.StartsWith('/') ||
             path.Contains('?') || path.Contains('#') || path.Contains('\\') || path.Any(char.IsControl)))
             return null;
-        var scope = new CrawlScope([seed.IdnHost], input.IncludeSubdomains)
+        var scope = new CrawlScope([seed.IdnHost], input.IncludeSubdomains, input.AllowExternal)
         {
             IntervalHours = input.IntervalHours,
             FirstVisit = input.NextVisit,
@@ -83,7 +83,8 @@ internal static class CrawlManagementEndpoints
             var job = await frontier.GetJobAsync(id, token);
             if (job == null) return Results.NotFound();
             if (job.Definition.Seeds[0] != definition.Seeds[0]) return Results.Conflict();
-            return await frontier.EditAsync(id, definition.Scope, token) ? Results.NoContent() : Results.Conflict();
+            var scope = definition.Scope with { AllowExternal = job.Definition.Scope.AllowExternal };
+            return await frontier.EditAsync(id, scope, token) ? Results.NoContent() : Results.Conflict();
         });
         admin.MapPost("/crawl/{id}/pause", async Task<IResult> (string id, ICrawlFrontier frontier, CancellationToken token) =>
             await frontier.PauseJobAsync(id, token) ? Results.NoContent() : Results.Conflict());

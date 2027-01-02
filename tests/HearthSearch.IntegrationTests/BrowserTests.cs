@@ -47,6 +47,34 @@ public sealed class BrowserTests
         await app.StopAsync(token);
     }
 
+    [Fact]
+    public async Task CrawlApiCreatesOpenWebJobsWhenRequested()
+    {
+        using var directory = new TemporaryDirectory();
+        var key = Guid.NewGuid().ToString("N");
+        await using var app = Program.BuildApplication([
+            "--urls", "http://127.0.0.1:0", "--Browser:AdminToken", key,
+            "--Database:Path", Path.GetRelativePath(Environment.CurrentDirectory, Path.Combine(directory.Path, "app.db")),
+            "--Indexing:Path", Path.Combine(directory.Path, "index"),
+            "--Crawling:AllowedInternalHosts:0", "127.0.0.1"]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await app.StartAsync(token);
+        var address = (app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses).RequireSingle();
+        using var client = new HttpClient { BaseAddress = new Uri(address + "/api/") };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", key);
+
+        var site = await client.PostAsJsonAsync("crawl", new { seed = "http://127.0.0.1/", maximumPages = 1, maximumDepth = 0 }, token);
+        var open = await client.PostAsJsonAsync("crawl", new { seed = "http://127.0.0.1/open", allowExternal = true, maximumPages = 1, maximumDepth = 0 }, token);
+        Ensure.Must(site.StatusCode).Be(HttpStatusCode.Accepted);
+        Ensure.Must(open.StatusCode).Be(HttpStatusCode.Accepted);
+        var siteJob = await site.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(token);
+        var openJob = await open.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(token);
+        Ensure.Must(siteJob.GetProperty("definition").GetProperty("scope").GetProperty("allowExternal").GetBoolean()).BeFalse();
+        Ensure.Must(openJob.GetProperty("definition").GetProperty("scope").GetProperty("allowExternal").GetBoolean()).BeTrue();
+        await app.StopAsync(token);
+    }
+
     [Theory]
     [InlineData(SearchType.Web, "google")]
     [InlineData(SearchType.Images, "google+images")]
