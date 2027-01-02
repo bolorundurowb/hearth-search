@@ -94,6 +94,7 @@ Set values with environment variables such as `Indexing__Path=/data/index`, comm
 | `MediaResultLimit` | 60 | Maximum images or videos returned |
 | `MaximumQueryLength` | 256 | Maximum query length in characters |
 | `MaximumConcurrentQueries` | Processor count | Searches that run at the same time |
+| `SuggestionVocabularyLimit` | 250000 | Most frequent words kept in memory for autocomplete |
 | `CacheCapacity` | 1000 | Responses kept in memory. Use 0 to turn off the cache. |
 | `CacheDuration` | 5 minutes | Longest time a response is kept |
 | `DefaultSafeSearch` | true | SafeSearch when a search does not specify a setting. Set to `false` to start with SafeSearch off; a visitor preference in the browser can still turn it on |

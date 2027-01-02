@@ -2,7 +2,7 @@
 
 Use `ISearchService` for web, image and video searches or autocomplete. Each request reads only the local Lucene index, so it needs neither a Turso query nor a call to an external provider.
 
-The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21) and [22](https://github.com/bolorundurowb/hearth-search/issues/22).
+The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21), [22](https://github.com/bolorundurowb/hearth-search/issues/22) and [77](https://github.com/bolorundurowb/hearth-search/issues/77).
 
 The [public HTTP endpoints](search-api.md) default to this local pipeline.
 
@@ -45,6 +45,19 @@ Spelling corrections apply only to words that do not occur in the index. Words o
 
 Autocomplete returns up to eight suggestions: recent queries first, then titles and headings, then completions of the last word. History is held in memory for 1,000 scopes with 50 queries each. It is recorded only for successful queries that supply a `PrivacyScope`, is never shared between scopes, and is lost on restart.
 
+### Weighted suggestion index
+
+Completions of the last word come from an in-memory weighted finite-state transducer. It is built with the FST classes in the existing Lucene.NET package, so it adds no dependency. Each word is weighted by its document frequency, summed over title, headings and body. A lookup returns the most frequent completions without visiting every match, and equal weights are in ordinal order.
+
+- **Typing mistakes:** the last word may contain one missing, extra, wrong or swapped letter. It must have 4 to 32 characters, and its first letter must be correct. Corrections follow the exact completions. Crawled text contains typing mistakes too, so a correction appears only if it is at least ten times as frequent as the best exact completion.
+- **Refreshing:** a suggestion request starts a background build when the published index has changed. Requests never wait for it and use the previous suggestion index meanwhile. Only one build runs at a time, followed by a rest of 20 times its duration, which limits the cost during a crawl to about 5% of one core. An idle instance does not build.
+- **First build:** until it finishes, completions come from a scan of the first 500 matches per field in alphabetical order, without tolerance for typing mistakes.
+- **Deleted pages:** every completion is checked against the current index snapshot, so words found only on deleted pages disappear at the next refresh.
+- **SafeSearch:** blocked completions are replaced by the next most frequent permitted ones, up to 1,024 candidates.
+- **Privacy:** the index contains only words from crawled pages. Query history is never added to it.
+
+The trace activity `search.suggestions.build` records the duration, word count and size of each build, or the error if it fails. After a failure the previous suggestion index stays in use.
+
 ## Images and videos
 
 The index stores media with its page. A media search finds matching pages, then filters and scores the individual items. An item whose own title or alternative text matches ranks above other items on the same page. Duplicate URLs and URLs that are not HTTP or HTTPS are removed.
@@ -74,6 +87,7 @@ While crawling publishes changes every second, cached responses are short-lived.
 | `MediaResultLimit` | 60 | Images or videos returned |
 | `MaximumQueryLength` | 256 | Characters |
 | `MaximumConcurrentQueries` | Logical CPU count | Concurrent searches and suggestion lookups |
+| `SuggestionVocabularyLimit` | 250000 | Most frequent words kept in memory for autocomplete |
 | `CacheCapacity` | 1000 | Cached responses; 0 disables caching |
 | `CacheDuration` | 5 minutes | Maximum age of a cached response |
 | `DefaultSafeSearch` | true | SafeSearch for searches that do not specify a setting |
@@ -82,7 +96,7 @@ While crawling publishes changes every second, cached responses are short-lived.
 
 ## Verification
 
-Unit tests cover query parsing and option validation. Integration tests run against a real Lucene index and cover operators, stable pagination, snippet encoding, spelling, suggestion privacy, media results, SafeSearch, cache invalidation and searching during index updates. A small judged set of pages requires full recall and an NDCG@10 of at least 0.95 for each query. It protects against regressions and does not represent relevance on real content.
+Unit tests cover query parsing and option validation. Integration tests run against a real Lucene index and cover operators, stable pagination, snippet encoding, spelling, suggestion privacy, media results, SafeSearch, cache invalidation and searching during index updates. A small judged set of pages requires full recall and an NDCG@10 of at least 0.95 for each query. It protects against regressions and does not represent relevance on real content. The suggestion index is compared with an exhaustive ranking for exact and misspelt prefixes, and tested with more than 500 matches, SafeSearch rejections, deleted pages and separate privacy scopes.
 
 Run the benchmark from the repository root after a Release build:
 
@@ -104,13 +118,46 @@ On 1 January 2027 the combined domain, language and UTC date benchmark measured 
 
 These figures do not include HTTP, crawling or concurrent load. The [mixed workload](mixed-workload.md) measures searches over HTTP during a crawl.
 
+### Suggestion index compared with the scan
+
+```sh
+dotnet run --project tests/HearthSearch.Benchmarks -c Release --no-build --no-restore -- --suggestions
+```
+
+Results on 2 January 2027, Windows x64, .NET 10.0.16 and 20 logical processors, with 10,000 synthetic documents of about 300 words. Each row is 500 sequential lookups by both methods on the same snapshot. Coverage is the share of the eight most frequent completions that were returned. Misspelt prefixes contain one error and count as correct when the intended word is suggested.
+
+| Distinct words | Prefix | Scan quality | Weighted quality | Scan p95 | Weighted p95 |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 20,000 | 1 letter | 44.3% | 100.0% | 3.686 ms | 1.158 ms |
+| 20,000 | 2 letters | 100.0% | 100.0% | 1.406 ms | 1.104 ms |
+| 20,000 | 3 letters | 100.0% | 100.0% | 1.177 ms | 1.172 ms |
+| 20,000 | 4 letters | 100.0% | 100.0% | 1.134 ms | 1.044 ms |
+| 20,000 | 4 letters, misspelt | 0.6% | 64.0% | 1.055 ms | 1.104 ms |
+| 20,000 | 6 letters, misspelt | 0.0% | 99.2% | 1.044 ms | 1.121 ms |
+| 199,758 | 1 letter | 12.7% | 100.0% | 3.427 ms | 2.744 ms |
+| 199,758 | 2 letters | 25.5% | 100.0% | 3.442 ms | 1.758 ms |
+| 199,758 | 3 letters | 100.0% | 100.0% | 1.912 ms | 1.671 ms |
+| 199,758 | 4 letters | 100.0% | 100.0% | 2.025 ms | 2.033 ms |
+| 199,758 | 4 letters, misspelt | 0.0% | 41.6% | 2.270 ms | 1.734 ms |
+| 199,758 | 6 letters, misspelt | 0.0% | 94.0% | 1.868 ms | 1.956 ms |
+
+| Distinct words | Median build | Retained memory | Allocated during build |
+| ---: | ---: | ---: | ---: |
+| 20,000 | 121.2 ms | 231 KiB | 13.0 MiB |
+| 199,758 | 364.5 ms | 1,769 KiB | 114.4 MiB |
+
+The scan needs no build and retains no memory. The transducer was adopted because it recovers popular words that the scan misses, at similar or lower latency. The synthetic words are built from syllables, so the quality figures do not predict results on real text.
+
 ## Known limitations
 
 - Newly crawled pages become searchable after the [index worker](lucene-index-schema.md#incremental-indexing) applies the pending changes and refreshes the reader.
 - There is no stemming or synonym expansion, so "stove" does not match "stoves".
 - List-style snippets for procedural questions are not available because the index does not store page lists.
 - Subdomain filters examine every distinct host in the index, so their cost grows with the number of hosts.
-- Vocabulary completion examines the first 500 matching terms per field in alphabetical order. Very short prefixes can miss common words.
+- Words from newly indexed pages reach autocomplete only after a later request has triggered a build and the build has finished.
+- Word frequencies include deleted pages until Lucene merges them away. This can affect the order of completions.
+- Words below the `SuggestionVocabularyLimit` cut-off are never completed once the first build has finished.
+- Short misspelt prefixes have many possible corrections, so the intended word is often missing from the eight suggestions.
 - SafeSearch does not check the words in web page URLs.
 
 See [Search quality and relevance evaluation](search-quality.md) for duplicate collapse, diversity and proximity configuration.

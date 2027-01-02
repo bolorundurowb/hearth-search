@@ -29,6 +29,7 @@ public sealed class SearchService : ISearchService
     private readonly SnippetGenerator snippets;
     private readonly SpellingSuggester spelling;
     private readonly AutocompleteProvider autocomplete;
+    private readonly SuggestionIndexProvider suggestions;
     private readonly MediaRetriever mediaRetriever;
     private readonly CandidateReranker reranker;
     private readonly QueryCache cache;
@@ -49,6 +50,8 @@ public sealed class SearchService : ISearchService
         snippets = new SnippetGenerator(analyzer);
         spelling = new SpellingSuggester(analyzer, safeSearch);
         autocomplete = new AutocompleteProvider(analyzer, safeSearch);
+        suggestions = new SuggestionIndexProvider(
+            source, AutocompleteProvider.VocabularyFields, options.SuggestionVocabularyLimit);
         mediaRetriever = new MediaRetriever(analyzer, safeSearch);
         reranker = new CandidateReranker(options, timeProvider);
         cache = new QueryCache(options.CacheCapacity, options.CacheDuration, timeProvider);
@@ -102,7 +105,8 @@ public sealed class SearchService : ISearchService
 
         var recent = history.Find(request.PrivacyScope, prefix);
         return await RunAsync(() => source.Search(
-            (searcher, _) => autocomplete.Suggest(searcher, prefix, recent, request.SafeSearch, cancellationToken),
+            (searcher, generation) => autocomplete.Suggest(
+                searcher, suggestions.Get(generation), prefix, recent, request.SafeSearch, cancellationToken),
             cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 

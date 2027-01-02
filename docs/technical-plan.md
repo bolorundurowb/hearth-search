@@ -175,7 +175,7 @@ Deploy one application instance per local index initially. Future replicas each 
 - Retrieve a bounded candidate set using BM25, boosted title and heading matches, language and exact filters.
 - Rerank candidates using normalised authority, freshness and targeted phrase boosts. Tune weights against relevance judgments; do not mix raw score scales blindly.
 - Generate snippets only for final page results, including highlight markup and procedural list snippets.
-- Use indexed vocabulary and bounded fuzzy candidates for spelling suggestions. Combine query history, headings and vocabulary for autocomplete.
+- Use indexed vocabulary and bounded fuzzy candidates for spelling suggestions. Combine query history, headings and vocabulary for autocomplete. Rank vocabulary completions with an in-memory weighted finite-state transducer rebuilt from the published index.
 - Index image and video metadata for their respective result surfaces. Apply SafeSearch filtering consistently.
 - Implement bounded pagination, stable tie breaking and a consistent result snapshot or cursor when needed.
 - Key bounded caches by normalised query, filters, page, source and index generation; use generation-aware expiry. Avoid leaking queries across privacy scopes.
