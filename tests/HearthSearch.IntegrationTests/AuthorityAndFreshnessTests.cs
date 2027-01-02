@@ -10,6 +10,7 @@ using HearthSearch.Search;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -58,21 +59,21 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
             NullLogger<PageRankWorker>.Instance);
 
         var firstPublication = await worker.RunOnceAsync(Token);
-        Assert.NotNull(firstPublication);
-        Assert.Equal(1, firstPublication.Generation);
-        Assert.Equal(3, firstPublication.PublishedCount);
-        Assert.Equal(3, firstPublication.ReindexedCount);
+        Ensure.Must((object?)(firstPublication)).NotBeNull();
+        Ensure.Must(firstPublication.Generation).Be(1);
+        Ensure.Must(firstPublication.PublishedCount).Be(3);
+        Ensure.Must(firstPublication.ReindexedCount).Be(3);
 
         // Running again with no graph changes publishes generation 2 but queues 0 reindex operations.
         var secondPublication = await worker.RunOnceAsync(Token);
-        Assert.NotNull(secondPublication);
-        Assert.Equal(2, secondPublication.Generation);
-        Assert.Equal(0, secondPublication.ReindexedCount);
+        Ensure.Must((object?)(secondPublication)).NotBeNull();
+        Ensure.Must(secondPublication.Generation).Be(2);
+        Ensure.Must(secondPublication.ReindexedCount).Be(0);
         using (var connection = DatabaseConnection.Open(dbPath))
         using (var generations = connection.CreateCommand())
         {
             generations.CommandText = "SELECT COUNT(*) FROM search_authority WHERE generation < 2";
-            Assert.Equal(0L, Convert.ToInt64(generations.ExecuteScalar()));
+            Ensure.Must(Convert.ToInt64(generations.ExecuteScalar())).Be(0L);
         }
 
         // Outbox reads the latest published authority scores for the reindexed documents.
@@ -81,10 +82,10 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
             .Where(change => !change.Stale && change.Document is not null)
             .ToDictionary(change => change.Id, change => change.Document!);
 
-        Assert.Equal(3, indexedById.Count);
-        Assert.Equal(1.0, indexedById["hub"].Authority, 6);
-        Assert.True(indexedById["hub"].Authority > indexedById["a"].Authority);
-        Assert.Equal(indexedById["a"].Authority, indexedById["b"].Authority, 6);
+        Ensure.Must(indexedById.Count).Be(3);
+        Ensure.Must(Math.Round(indexedById["hub"].Authority, 6)).Be(Math.Round(1.0, 6));
+        Ensure.Must(indexedById["hub"].Authority > indexedById["a"].Authority).BeTrue();
+        Ensure.Must(Math.Round(indexedById["b"].Authority, 6)).Be(Math.Round(indexedById["a"].Authority, 6));
     }
 
     [Fact]
@@ -113,9 +114,9 @@ public sealed class AuthorityAndFreshnessTests : IDisposable
 
         // With identical BM25 scores and default weights (0.70 text, 0.20 authority, 0.10 freshness):
         // both (auth=1, fresh=1) > auth (auth=1, fresh~0) > fresh (auth=0.1, fresh=1) > low (auth=0.1, fresh~0).
-        Assert.Equal(["both", "auth", "fresh", "low"], ids);
-        Assert.Equal(1.0, response.Results[0].Score, 6);
-        Assert.Equal(0.82, response.Results[2].Score, 6);
+        Ensure.Must(ids).BeSequenceEqual(["both", "auth", "fresh", "low"]);
+        Ensure.Must(Math.Round(response.Results[0].Score, 6)).Be(Math.Round(1.0, 6));
+        Ensure.Must(Math.Round(response.Results[2].Score, 6)).Be(Math.Round(0.82, 6));
     }
 
     public void Dispose() => directory.Delete(recursive: true);

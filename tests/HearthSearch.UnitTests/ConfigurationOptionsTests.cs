@@ -1,5 +1,6 @@
 using HearthSearch.Core.Configuration;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.UnitTests;
 
@@ -9,36 +10,36 @@ public sealed class ConfigurationOptionsTests
     public void DefaultsMatchInitialOperatingSettings()
     {
         var database = new DatabaseOptions();
-        Assert.Equal("data/hearth.db", database.Path);
-        Assert.Equal(100, database.BatchSize);
-        Assert.Equal(TimeSpan.FromMilliseconds(250), database.FlushInterval);
-        Assert.Empty(database.Validate());
+        Ensure.Must(database.Path).Be("data/hearth.db");
+        Ensure.Must(database.BatchSize).Be(100);
+        Ensure.Must(database.FlushInterval).Be(TimeSpan.FromMilliseconds(250));
+        Ensure.Must(database.Validate()).BeEmpty();
 
         var indexing = new IndexingOptions();
-        Assert.Equal("data/index", indexing.Path);
-        Assert.Equal(TimeSpan.FromSeconds(1), indexing.RefreshInterval);
-        Assert.Equal(TimeSpan.FromSeconds(5), indexing.CommitInterval);
-        Assert.Empty(indexing.Validate());
+        Ensure.Must(indexing.Path).Be("data/index");
+        Ensure.Must(indexing.RefreshInterval).Be(TimeSpan.FromSeconds(1));
+        Ensure.Must(indexing.CommitInterval).Be(TimeSpan.FromSeconds(5));
+        Ensure.Must(indexing.Validate()).BeEmpty();
 
         var crawling = new CrawlingOptions();
-        Assert.Equal(16, crawling.GlobalFetchConcurrency);
-        Assert.Equal(2, crawling.PerHostConcurrency);
-        Assert.Equal(Math.Min(4, Environment.ProcessorCount), crawling.ParseWorkers);
-        Assert.Equal(256, crawling.BoundedStageCapacity);
-        Assert.Equal(TimeSpan.FromDays(30), crawling.RefreshInterval);
-        Assert.Empty(crawling.Validate());
+        Ensure.Must(crawling.GlobalFetchConcurrency).Be(16);
+        Ensure.Must(crawling.PerHostConcurrency).Be(2);
+        Ensure.Must(crawling.ParseWorkers).Be(Math.Min(4, Environment.ProcessorCount));
+        Ensure.Must(crawling.BoundedStageCapacity).Be(256);
+        Ensure.Must(crawling.RefreshInterval).Be(TimeSpan.FromDays(30));
+        Ensure.Must(crawling.Validate()).BeEmpty();
 
         var search = new SearchOptions();
-        Assert.Equal(200, search.CandidateCount);
-        Assert.Equal(10, search.PageSize);
-        Assert.True(search.DefaultSafeSearch);
-        Assert.Empty(search.Validate());
+        Ensure.Must(search.CandidateCount).Be(200);
+        Ensure.Must(search.PageSize).Be(10);
+        Ensure.Must(search.DefaultSafeSearch).BeTrue();
+        Ensure.Must(search.Validate()).BeEmpty();
 
         var telemetry = new TelemetryOptions();
-        Assert.Equal("hearth-search", telemetry.ServiceName);
-        Assert.Null(telemetry.OtlpEndpoint);
-        Assert.Equal(1.0, telemetry.SampleRatio);
-        Assert.Empty(telemetry.Validate());
+        Ensure.Must(telemetry.ServiceName).Be("hearth-search");
+        Ensure.Must((object?)(telemetry.OtlpEndpoint)).BeNull();
+        Ensure.Must(telemetry.SampleRatio).Be(1.0);
+        Ensure.Must(telemetry.Validate()).BeEmpty();
     }
 
     [Fact]
@@ -52,10 +53,10 @@ public sealed class ConfigurationOptionsTests
             FlushInterval = TimeSpan.Zero,
         };
 
-        Assert.Contains("Database:Path must not be empty.", options.Validate());
-        Assert.Contains("Database:BatchSize must be at least 1.", options.Validate());
-        Assert.Contains("Database:MaximumBatchBytes must be at least 1.", options.Validate());
-        Assert.Contains("Database:FlushInterval must be greater than zero.", options.Validate());
+        Ensure.Must(options.Validate()).Contain("Database:Path must not be empty.");
+        Ensure.Must(options.Validate()).Contain("Database:BatchSize must be at least 1.");
+        Ensure.Must(options.Validate()).Contain("Database:MaximumBatchBytes must be at least 1.");
+        Ensure.Must(options.Validate()).Contain("Database:FlushInterval must be greater than zero.");
     }
 
     [Fact]
@@ -69,10 +70,10 @@ public sealed class ConfigurationOptionsTests
             MaximumUncommittedChanges = 0,
         };
 
-        Assert.Contains("Indexing:Path must not be empty.", options.Validate());
-        Assert.Contains("Indexing:RefreshInterval must be greater than zero.", options.Validate());
-        Assert.Contains("Indexing:CommitInterval must be greater than zero.", options.Validate());
-        Assert.Contains("Indexing:MaximumUncommittedChanges must be at least 1.", options.Validate());
+        Ensure.Must(options.Validate()).Contain("Indexing:Path must not be empty.");
+        Ensure.Must(options.Validate()).Contain("Indexing:RefreshInterval must be greater than zero.");
+        Ensure.Must(options.Validate()).Contain("Indexing:CommitInterval must be greater than zero.");
+        Ensure.Must(options.Validate()).Contain("Indexing:MaximumUncommittedChanges must be at least 1.");
     }
 
     [Fact]
@@ -87,7 +88,7 @@ public sealed class ConfigurationOptionsTests
             PageRankMinimumScoreDelta = -0.1,
         };
 
-        Assert.Equal(5, options.Validate().Count());
+        Ensure.Must(options.Validate().Count()).Be(5);
     }
 
     [Fact]
@@ -102,12 +103,10 @@ public sealed class ConfigurationOptionsTests
             RefreshInterval = TimeSpan.Zero,
         };
 
-        Assert.Contains(
-            "Crawling:PerHostConcurrency must not exceed Crawling:GlobalFetchConcurrency.",
-            options.Validate());
-        Assert.Contains("Crawling:ParseWorkers must be at least 1.", options.Validate());
-        Assert.Contains("Crawling:BoundedStageCapacity must be at least 1.", options.Validate());
-        Assert.Contains("Crawling:RefreshInterval must be greater than zero.", options.Validate());
+        Ensure.Must(options.Validate()).Contain("Crawling:PerHostConcurrency must not exceed Crawling:GlobalFetchConcurrency.");
+        Ensure.Must(options.Validate()).Contain("Crawling:ParseWorkers must be at least 1.");
+        Ensure.Must(options.Validate()).Contain("Crawling:BoundedStageCapacity must be at least 1.");
+        Ensure.Must(options.Validate()).Contain("Crawling:RefreshInterval must be greater than zero.");
     }
 
     [Fact]
@@ -115,7 +114,7 @@ public sealed class ConfigurationOptionsTests
     {
         var options = new SearchOptions { CandidateCount = 5, PageSize = 10 };
 
-        Assert.Contains("Search:CandidateCount must be at least Search:PageSize.", options.Validate());
+        Ensure.Must(options.Validate()).Contain("Search:CandidateCount must be at least Search:PageSize.");
     }
 
     [Fact]
@@ -132,7 +131,7 @@ public sealed class ConfigurationOptionsTests
             SafeSearchBlockedHosts = ["https://example.org/"],
         };
 
-        Assert.Equal(7, options.Validate().Count());
+        Ensure.Must(options.Validate().Count()).Be(7);
     }
 
     [Fact]
@@ -146,8 +145,8 @@ public sealed class ConfigurationOptionsTests
             FreshnessHalfLifeDays = 0,
         };
 
-        Assert.Contains("Search ranking weights must sum to a positive value.", options.Validate());
-        Assert.Contains("Search:FreshnessHalfLifeDays must be finite and greater than zero.", options.Validate());
+        Ensure.Must(options.Validate()).Contain("Search ranking weights must sum to a positive value.");
+        Ensure.Must(options.Validate()).Contain("Search:FreshnessHalfLifeDays must be finite and greater than zero.");
     }
 
     [Theory]
@@ -158,18 +157,14 @@ public sealed class ConfigurationOptionsTests
     {
         var options = new TelemetryOptions { ServiceName = " ", OtlpEndpoint = endpoint };
 
-        Assert.Contains("Telemetry:ServiceName must not be empty.", options.Validate());
+        Ensure.Must(options.Validate()).Contain("Telemetry:ServiceName must not be empty.");
         if (endpoint.Length == 0)
         {
-            Assert.DoesNotContain(
-                "Telemetry:OtlpEndpoint must be an absolute http or https URI when set.",
-                options.Validate());
+            Ensure.Must(options.Validate()).NotContain("Telemetry:OtlpEndpoint must be an absolute http or https URI when set.");
         }
         else
         {
-            Assert.Contains(
-                "Telemetry:OtlpEndpoint must be an absolute http or https URI when set.",
-                options.Validate());
+            Ensure.Must(options.Validate()).Contain("Telemetry:OtlpEndpoint must be an absolute http or https URI when set.");
         }
     }
 
@@ -181,7 +176,7 @@ public sealed class ConfigurationOptionsTests
     {
         var options = new TelemetryOptions { SampleRatio = sampleRatio };
 
-        Assert.Contains("Telemetry:SampleRatio must be between 0 and 1.", options.Validate());
+        Ensure.Must(options.Validate()).Contain("Telemetry:SampleRatio must be between 0 and 1.");
     }
 
     [Fact]
@@ -189,7 +184,7 @@ public sealed class ConfigurationOptionsTests
     {
         var options = new TelemetryOptions { OtlpEndpoint = "http://localhost:4317" };
 
-        Assert.Empty(options.Validate());
+        Ensure.Must(options.Validate()).BeEmpty();
     }
 
     [Fact]
@@ -199,8 +194,8 @@ public sealed class ConfigurationOptionsTests
 
         var result = validator.Validate(null, new DatabaseOptions { Path = "" });
 
-        Assert.False(result.Succeeded);
-        Assert.Contains("Database:Path must not be empty.", result.FailureMessage);
+        Ensure.Must(result.Succeeded).BeFalse();
+        Ensure.Must(result.FailureMessage).Contain("Database:Path must not be empty.");
     }
 
     [Fact]
@@ -210,6 +205,6 @@ public sealed class ConfigurationOptionsTests
 
         var result = validator.Validate(null, new SearchOptions());
 
-        Assert.True(result.Succeeded);
+        Ensure.Must(result.Succeeded).BeTrue();
     }
 }

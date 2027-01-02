@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -64,42 +65,42 @@ public sealed class HttpContractTests : IAsyncLifetime
     public async Task OperatorsSelectTheExpectedPages(string query, params string[] expected)
     {
         var response = await GetAsync("/api/search?q=" + Uri.EscapeDataString(query));
-        Assert.Equal(expected.Order(), response.GetProperty("results").EnumerateArray()
-            .Select(hit => hit.GetProperty("url").GetString()!).Order());
+        Ensure.Must(response.GetProperty("results").EnumerateArray()
+            .Select(hit => hit.GetProperty("url").GetString()!).Order()).BeSequenceEqual(expected.Order());
     }
 
     [Fact]
     public async Task EachSearchTypeKeepsItsDocumentedFields()
     {
         var web = await GetAsync("/api/search?q=seasoned");
-        Assert.Equal(["cached", "didYouMean", "generation", "hasMore", "page", "perPage", "query", "results",
-            "tookMs", "total", "totalIsCapped", "type"], Names(web));
-        var page = Assert.Single(web.GetProperty("results").EnumerateArray());
-        Assert.Equal(["displayUrl", "favicon", "score", "snippet", "source", "title", "url"], Names(page));
-        Assert.Contains("&lt;script&gt;", page.GetProperty("snippet").GetString());
-        Assert.Contains("<mark>", page.GetProperty("snippet").GetString());
+        Ensure.Must(Names(web)).BeSequenceEqual(["cached", "didYouMean", "generation", "hasMore", "page", "perPage", "query", "results",
+            "tookMs", "total", "totalIsCapped", "type"]);
+        var page = (web.GetProperty("results").EnumerateArray()).RequireSingle();
+        Ensure.Must(Names(page)).BeSequenceEqual(["displayUrl", "favicon", "score", "snippet", "source", "title", "url"]);
+        Ensure.Must(page.GetProperty("snippet").GetString()).Contain("&lt;script&gt;");
+        Ensure.Must(page.GetProperty("snippet").GetString()).Contain("<mark>");
 
-        var image = Assert.Single((await GetAsync("/api/search?q=clay&type=images")).GetProperty("results").EnumerateArray());
-        Assert.Equal(["alt", "height", "pageUrl", "score", "source", "src", "thumbnail", "width"], Names(image));
-        Assert.Equal(Guide, image.GetProperty("pageUrl").GetString());
-        Assert.Equal(640, image.GetProperty("width").GetInt32());
+        var image = ((await GetAsync("/api/search?q=clay&type=images")).GetProperty("results").EnumerateArray()).RequireSingle();
+        Ensure.Must(Names(image)).BeSequenceEqual(["alt", "height", "pageUrl", "score", "source", "src", "thumbnail", "width"]);
+        Ensure.Must(image.GetProperty("pageUrl").GetString()).Be(Guide);
+        Ensure.Must(image.GetProperty("width").GetInt32()).Be(640);
 
-        var video = Assert.Single((await GetAsync("/api/search?q=lighting&type=videos")).GetProperty("results").EnumerateArray());
-        Assert.Equal(["duration", "kind", "pageUrl", "score", "source", "src", "thumbnail", "title"], Names(video));
+        var video = ((await GetAsync("/api/search?q=lighting&type=videos")).GetProperty("results").EnumerateArray()).RequireSingle();
+        Ensure.Must(Names(video)).BeSequenceEqual(["duration", "kind", "pageUrl", "score", "source", "src", "thumbnail", "title"]);
     }
 
     [Fact]
     public async Task SuggestionsAreAnArrayOfStrings()
     {
         var suggestions = await GetAsync("/api/autocomplete?q=bread");
-        Assert.Contains("Bread oven guide", suggestions.EnumerateArray().Select(item => item.GetString()));
+        Ensure.Must(suggestions.EnumerateArray().Select(item => item.GetString())).Contain("Bread oven guide");
     }
 
     [Fact]
     public async Task SettingsExposeTheInstanceSafeSearchDefault()
     {
         var settings = await GetAsync("/api/settings");
-        Assert.True(settings.GetProperty("defaultSafeSearch").GetBoolean());
+        Ensure.Must(settings.GetProperty("defaultSafeSearch").GetBoolean()).BeTrue();
     }
 
     [Fact]
@@ -108,13 +109,13 @@ public sealed class HttpContractTests : IAsyncLifetime
         string tooLong = new('a', 257);
         foreach (string path in new[] { "search", "search?q=", "search?q=%20", "search?q=" + tooLong,
             "autocomplete?q=" + tooLong, "autocomplete" })
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/" + path, Token)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/unknown", Token)).StatusCode);
+            Ensure.Must((await client.GetAsync("/api/" + path, Token)).StatusCode).Be(HttpStatusCode.BadRequest);
+        Ensure.Must((await client.GetAsync("/api/unknown", Token)).StatusCode).Be(HttpStatusCode.NotFound);
 
         var status = await GetAsync("/api/index/status");
-        Assert.Equal(["active", "analyzer", "checkpoint", "failures", "generation", "pending", "rebuilding",
-            "scanned", "schema", "stale"], Names(status));
-        Assert.Equal(0, status.GetProperty("failures").GetInt64());
+        Ensure.Must(Names(status)).BeSequenceEqual(["active", "analyzer", "checkpoint", "failures", "generation", "pending", "rebuilding",
+            "scanned", "schema", "stale"]);
+        Ensure.Must(status.GetProperty("failures").GetInt64()).Be(0);
     }
 
     public async ValueTask DisposeAsync()

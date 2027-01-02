@@ -1,5 +1,6 @@
 using HearthSearch.Search;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.UnitTests;
 
@@ -10,8 +11,7 @@ public sealed class ParsedQueryTests
     {
         var query = ParsedQuery.Parse("Hearth \"Open  Fire\" site:Example.ORG filetype:.PDF -smoke -\"wet wood\" -site:ads.example.org");
 
-        Assert.Equal(
-        [
+        Ensure.Must(query.Clauses).BeSequenceEqual([
             new QueryClause(QueryClauseKind.Word, "hearth"),
             new QueryClause(QueryClauseKind.Phrase, "open fire"),
             new QueryClause(QueryClauseKind.Site, "example.org"),
@@ -19,7 +19,7 @@ public sealed class ParsedQueryTests
             new QueryClause(QueryClauseKind.Word, "smoke", Excluded: true),
             new QueryClause(QueryClauseKind.Phrase, "wet wood", Excluded: true),
             new QueryClause(QueryClauseKind.Site, "ads.example.org", Excluded: true),
-        ], query.Clauses);
+        ]);
     }
 
     [Theory]
@@ -31,9 +31,9 @@ public sealed class ParsedQueryTests
     [InlineData("title:hearth", "title:hearth")]
     public void TreatsUnusableOperatorsAsText(string text, string expected)
     {
-        var clause = Assert.Single(ParsedQuery.Parse(text).Clauses);
+        var clause = (ParsedQuery.Parse(text).Clauses).RequireSingle();
 
-        Assert.Equal(new QueryClause(QueryClauseKind.Word, expected), clause);
+        Ensure.Must(clause).Be(new QueryClause(QueryClauseKind.Word, expected));
     }
 
     [Theory]
@@ -42,5 +42,5 @@ public sealed class ParsedQueryTests
     [InlineData("site:bücher.example", "site:xn--bcher-kva.example")]
     [InlineData("\"\" -\" \"", "")]
     public void NormalizesEquivalentQueries(string text, string expected) =>
-        Assert.Equal(expected, ParsedQuery.Parse(text).ToString());
+        Ensure.Must(ParsedQuery.Parse(text).ToString()).Be(expected);
 }

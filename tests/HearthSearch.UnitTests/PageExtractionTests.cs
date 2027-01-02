@@ -1,6 +1,7 @@
 using HearthSearch.Core.Crawling;
 using HearthSearch.Crawling;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.UnitTests;
 
@@ -13,7 +14,7 @@ public sealed class PageExtractionTests
     {
         var page = await new AngleSharpPageExtractor(new UrlNormalizer()).ExtractAsync(
             new Uri("https://example.org"), "<h1>Bread</h1><p>Home<em>made</em> loaves</p>", Token);
-        Assert.Equal("Bread Homemade loaves", page.Text);
+        Ensure.Must(page.Text).Be("Bread Homemade loaves");
     }
 
     [Theory]
@@ -26,8 +27,8 @@ public sealed class PageExtractionTests
 
         var result = normalizer.Normalize(input);
 
-        Assert.NotNull(result);
-        Assert.Equal(expected, result.AbsoluteUri);
+        Ensure.Must((object?)(result)).NotBeNull();
+        Ensure.Must(result.AbsoluteUri).Be(expected);
     }
 
     [Theory]
@@ -39,7 +40,7 @@ public sealed class PageExtractionTests
     {
         var normalizer = new UrlNormalizer();
 
-        Assert.Null(normalizer.Normalize(input, new Uri("https://example.org/")));
+        Ensure.Must((object?)(normalizer.Normalize(input, new Uri("https://example.org/")))).BeNull();
     }
 
     [Fact]
@@ -50,16 +51,16 @@ public sealed class PageExtractionTests
         const string nearDuplicate = "Hearth Search is a self-hosted web search engine built on .NET 10 with Turso and Lucene today.";
         const string unrelated = "Baking sourdough bread requires flour, water, salt, fermentation time and a hot Dutch oven.";
 
-        Assert.Equal(ContentHasher.ComputeExactHash(original), ContentHasher.ComputeExactHash(whitespaceVariant));
-        Assert.NotEqual(ContentHasher.ComputeExactHash(original), ContentHasher.ComputeExactHash(nearDuplicate));
+        Ensure.Must(ContentHasher.ComputeExactHash(whitespaceVariant)).Be(ContentHasher.ComputeExactHash(original));
+        Ensure.Must(!Equals(ContentHasher.ComputeExactHash(original), ContentHasher.ComputeExactHash(nearDuplicate))).BeTrue();
 
         ulong originalSim = ContentHasher.ComputeSimHash(original);
         ulong nearSim = ContentHasher.ComputeSimHash(nearDuplicate);
         ulong unrelatedSim = ContentHasher.ComputeSimHash(unrelated);
 
-        Assert.True(ContentHasher.HammingDistance(originalSim, nearSim) < ContentHasher.HammingDistance(originalSim, unrelatedSim));
-        Assert.True(ContentHasher.IsNearDuplicate(originalSim, nearSim, maximumDistance: 8));
-        Assert.False(ContentHasher.IsNearDuplicate(originalSim, unrelatedSim, maximumDistance: 8));
+        Ensure.Must(ContentHasher.HammingDistance(originalSim, nearSim) < ContentHasher.HammingDistance(originalSim, unrelatedSim)).BeTrue();
+        Ensure.Must(ContentHasher.IsNearDuplicate(originalSim, nearSim, maximumDistance: 8)).BeTrue();
+        Ensure.Must(ContentHasher.IsNearDuplicate(originalSim, unrelatedSim, maximumDistance: 8)).BeFalse();
     }
 
     [Fact]
@@ -98,30 +99,30 @@ public sealed class PageExtractionTests
         var extractor = new AngleSharpPageExtractor(new UrlNormalizer());
         var page = await extractor.ExtractAsync(new Uri("https://example.org/guide?ref=home"), html, Token);
 
-        Assert.Equal("https://example.org/guide", page.CanonicalUrl.AbsoluteUri);
-        Assert.Equal("Hearth Guide", page.Title);
-        Assert.Equal("en", page.Language);
-        Assert.Equal("Self-hosted search setup guide.", page.Description);
-        Assert.Equal("https://example.org/assets/icon.png", page.FaviconUrl?.AbsoluteUri);
-        Assert.Equal(["Getting Started", "Steps"], page.Headings);
-        Assert.Equal(["Install .NET 10", "Run the crawler"], page.Lists);
-        Assert.Contains("Welcome to Hearth Search.", page.Text);
-        Assert.DoesNotContain("ignore me", page.Text);
-        Assert.DoesNotContain("display: none", page.Text);
-        Assert.Equal(["https://example.org/docs/intro"], page.Links.Select(link => link.AbsoluteUri));
-        Assert.Equal(2, page.Media.Count);
+        Ensure.Must(page.CanonicalUrl.AbsoluteUri).Be("https://example.org/guide");
+        Ensure.Must(page.Title).Be("Hearth Guide");
+        Ensure.Must(page.Language).Be("en");
+        Ensure.Must(page.Description).Be("Self-hosted search setup guide.");
+        Ensure.Must(page.FaviconUrl?.AbsoluteUri).Be("https://example.org/assets/icon.png");
+        Ensure.Must(page.Headings).BeSequenceEqual(["Getting Started", "Steps"]);
+        Ensure.Must(page.Lists).BeSequenceEqual(["Install .NET 10", "Run the crawler"]);
+        Ensure.Must(page.Text).Contain("Welcome to Hearth Search.");
+        Ensure.Must(page.Text).NotContain("ignore me");
+        Ensure.Must(page.Text).NotContain("display: none");
+        Ensure.Must(page.Links.Select(link => link.AbsoluteUri)).BeSequenceEqual(["https://example.org/docs/intro"]);
+        Ensure.Must(page.Media.Count).Be(2);
 
-        var image = Assert.Single(page.Media, item => item.Kind == ExtractedMediaKind.Image);
-        Assert.Equal("https://example.org/images/logo.png", image.Url.AbsoluteUri);
-        Assert.Equal("Hearth logo", image.AltText);
-        Assert.Equal(320, image.Width);
-        Assert.Equal(120, image.Height);
+        var image = (page.Media).Where(item => item.Kind == ExtractedMediaKind.Image).RequireSingle();
+        Ensure.Must(image.Url.AbsoluteUri).Be("https://example.org/images/logo.png");
+        Ensure.Must(image.AltText).Be("Hearth logo");
+        Ensure.Must(image.Width).Be(320);
+        Ensure.Must(image.Height).Be(120);
 
-        var video = Assert.Single(page.Media, item => item.Kind == ExtractedMediaKind.Video);
-        Assert.Equal("https://example.org/videos/demo.mp4", video.Url.AbsoluteUri);
-        Assert.Equal("https://example.org/images/poster.jpg", video.ThumbnailUrl);
-        Assert.Equal("Demo", video.Title);
-        Assert.NotEmpty(page.ContentHash);
-        Assert.NotEqual(0UL, page.SimHash);
+        var video = (page.Media).Where(item => item.Kind == ExtractedMediaKind.Video).RequireSingle();
+        Ensure.Must(video.Url.AbsoluteUri).Be("https://example.org/videos/demo.mp4");
+        Ensure.Must(video.ThumbnailUrl).Be("https://example.org/images/poster.jpg");
+        Ensure.Must(video.Title).Be("Demo");
+        Ensure.Must(page.ContentHash).NotBeEmpty();
+        Ensure.Must(!Equals(0UL, page.SimHash)).BeTrue();
     }
 }

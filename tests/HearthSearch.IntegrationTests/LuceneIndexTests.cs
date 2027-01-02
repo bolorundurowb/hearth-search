@@ -8,6 +8,7 @@ using Lucene.Net.Search.Similarities;
 using Lucene.Net.Store;
 using Lucene.Net.Util;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -23,36 +24,36 @@ public sealed class LuceneIndexTests : IDisposable
         using var index = new LuceneIndex(Options);
         var source = Sample("doc");
         index.Upsert(source, Token);
-        Assert.Equal(0, Hits(index, new MatchAllDocsQuery()));
+        Ensure.Must(Hits(index, new MatchAllDocsQuery())).Be(0);
         index.Refresh(Token);
 
         index.Search(searcher =>
         {
-            Assert.IsType<BM25Similarity>(searcher.Similarity);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.Title, "hearth")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.Headings, "heading")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.Body, "searchable")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.Host, "example.org")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.FileExtension, "pdf")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.Language, "en")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.Url, source.CanonicalUrl)), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.MediaKind, "image")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(new TermQuery(new Term(IndexSchema.MediaText, "sunrise")), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(NumericRangeQuery.NewInt64Range(IndexSchema.DocumentVersion, 1, 1, true, true), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(NumericRangeQuery.NewDoubleRange(IndexSchema.Authority, 0.5, 1.0, true, true), 10).TotalHits);
-            Assert.Equal(1, searcher.Search(NumericRangeQuery.NewInt64Range(IndexSchema.UpdatedAt, 100, 100, true, true), 10).TotalHits);
-            var scoreDoc = Assert.Single(searcher.Search(new MatchAllDocsQuery(), 10).ScoreDocs);
+            (searcher.Similarity).RequireType<BM25Similarity>();
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.Title, "hearth")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.Headings, "heading")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.Body, "searchable")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.Host, "example.org")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.FileExtension, "pdf")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.Language, "en")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.Url, source.CanonicalUrl)), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.MediaKind, "image")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(new TermQuery(new Term(IndexSchema.MediaText, "sunrise")), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(NumericRangeQuery.NewInt64Range(IndexSchema.DocumentVersion, 1, 1, true, true), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(NumericRangeQuery.NewDoubleRange(IndexSchema.Authority, 0.5, 1.0, true, true), 10).TotalHits).Be(1);
+            Ensure.Must(searcher.Search(NumericRangeQuery.NewInt64Range(IndexSchema.UpdatedAt, 100, 100, true, true), 10).TotalHits).Be(1);
+            var scoreDoc = (searcher.Search(new MatchAllDocsQuery(), 10).ScoreDocs).RequireSingle();
             var stored = IndexSchema.ReadDocument(searcher.Doc(scoreDoc.Doc));
-            Assert.Equal(source.Id, stored.Id);
-            Assert.Equal(source.Version, stored.Version);
-            Assert.Equal(source.Title, stored.Title);
-            Assert.Equal(source.Body, stored.Body);
-            Assert.Equal(source.Headings, stored.Headings);
-            Assert.Equal("en", stored.Language);
-            Assert.Equal(source.CanonicalUrl, stored.CanonicalUrl);
-            Assert.Equal(source.UpdatedAt, stored.UpdatedAt);
-            Assert.Equal(source.Authority, stored.Authority);
-            Assert.Equal(source.Media, stored.Media);
+            Ensure.Must(stored.Id).Be(source.Id);
+            Ensure.Must(stored.Version).Be(source.Version);
+            Ensure.Must(stored.Title).Be(source.Title);
+            Ensure.Must(stored.Body).Be(source.Body);
+            Ensure.Must(stored.Headings).BeSequenceEqual(source.Headings);
+            Ensure.Must(stored.Language).Be("en");
+            Ensure.Must(stored.CanonicalUrl).Be(source.CanonicalUrl);
+            Ensure.Must(stored.UpdatedAt).Be(source.UpdatedAt);
+            Ensure.Must(stored.Authority).Be(source.Authority);
+            Ensure.Must(stored.Media).BeSequenceEqual(source.Media);
             return true;
         }, Token);
     }
@@ -67,27 +68,27 @@ public sealed class LuceneIndexTests : IDisposable
             index.Refresh(Token);
             index.Upsert(Sample("doc") with { Version = 2, Body = "Replacement" }, Token);
             index.Refresh(Token);
-            Assert.Equal(1, Hits(index, new MatchAllDocsQuery()));
-            Assert.Equal(0, Hits(index, new TermQuery(new Term(IndexSchema.Body, "searchable"))));
-            Assert.Equal(1, Hits(index, new TermQuery(new Term(IndexSchema.Body, "replacement"))));
+            Ensure.Must(Hits(index, new MatchAllDocsQuery())).Be(1);
+            Ensure.Must(Hits(index, new TermQuery(new Term(IndexSchema.Body, "searchable")))).Be(0);
+            Ensure.Must(Hits(index, new TermQuery(new Term(IndexSchema.Body, "replacement")))).Be(1);
             index.Commit(Token);
             index.Upsert(Sample("uncommitted"), Token);
             index.Refresh(Token);
-            Assert.Equal(2, Hits(index, new MatchAllDocsQuery()));
+            Ensure.Must(Hits(index, new MatchAllDocsQuery())).Be(2);
         }
 
         using (var reopened = new LuceneIndex(Options))
         {
-            Assert.Equal(1, Hits(reopened, new MatchAllDocsQuery()));
-            Assert.Equal(1, Hits(reopened, new TermQuery(new Term(IndexSchema.Body, "replacement"))));
+            Ensure.Must(Hits(reopened, new MatchAllDocsQuery())).Be(1);
+            Ensure.Must(Hits(reopened, new TermQuery(new Term(IndexSchema.Body, "replacement")))).Be(1);
             reopened.Delete("doc", Token);
             reopened.Refresh(Token);
-            Assert.Equal(0, Hits(reopened, new MatchAllDocsQuery()));
+            Ensure.Must(Hits(reopened, new MatchAllDocsQuery())).Be(0);
             reopened.Commit(Token);
         }
 
         using var final = new LuceneIndex(Options);
-        Assert.Equal(0, Hits(final, new MatchAllDocsQuery()));
+        Ensure.Must(Hits(final, new MatchAllDocsQuery())).Be(0);
     }
 
     [Fact]
@@ -112,13 +113,13 @@ public sealed class LuceneIndexTests : IDisposable
             index.Upsert(Sample("new"), Token);
             index.Upsert(Sample("other"), Token);
             index.Refresh(Token);
-            Assert.Equal(2, Hits(index, new MatchAllDocsQuery()));
+            Ensure.Must(Hits(index, new MatchAllDocsQuery())).Be(2);
         }
         finally
         {
             release.Set();
         }
-        Assert.Equal(1, await read);
+        Ensure.Must(await read).Be(1);
     }
 
     [Fact]
@@ -139,7 +140,7 @@ public sealed class LuceneIndexTests : IDisposable
                 .Select(hit => searcher.Doc(hit.Doc).Get(IndexSchema.Id)).ToArray();
         }, Token);
 
-        Assert.Equal(new[] { "a", "b", "c" }, ids);
+        Ensure.Must(ids).BeSequenceEqual(new[] { "a", "b", "c" });
     }
 
     [Fact]
@@ -152,9 +153,9 @@ public sealed class LuceneIndexTests : IDisposable
             writer.Commit();
         }
 
-        Assert.Throws<InvalidOperationException>(() => new LuceneIndex(Options));
+        Ensure.Throws<InvalidOperationException>(() => new LuceneIndex(Options));
         using var reopened = FSDirectory.Open(directory);
-        Assert.True(DirectoryReader.IndexExists(reopened));
+        Ensure.Must(DirectoryReader.IndexExists(reopened)).BeTrue();
     }
 
     private static int Hits(LuceneIndex index, Query query) =>
