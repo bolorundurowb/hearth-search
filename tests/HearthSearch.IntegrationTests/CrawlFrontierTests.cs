@@ -406,7 +406,10 @@ public sealed class CrawlFrontierTests : IDisposable
         Assert.Equal(2, progress.Job.Statistics.Cancelled);
         Assert.Equal(time.GetUtcNow().AddHours(6).ToUnixTimeMilliseconds(), progress.NextVisit);
         Assert.NotNull(progress.FirstDocument);
+        Assert.Equal(0, progress.Due);
+        Assert.Equal(progress.NextVisit, Assert.Single((await restarted.JobsAsync("", "", 1, Token)).Jobs).NextVisit);
         time.Advance(TimeSpan.FromHours(6));
+        Assert.Equal(1, (await restarted.ProgressAsync("managed", Token))!.Due);
         Assert.Empty(await restarted.LeaseAsync(1, Token));
         Assert.True(await restarted.ResumeJobAsync("managed", Token));
         var refresh = Assert.Single(await restarted.LeaseAsync(5, Token));

@@ -13,6 +13,7 @@
       <span class="label">{{ t(theme.value) }}</span>
     </button>
     @if (!preferences()) {
+      <a class="pref-link" routerLink="/admin">{{ t('Administration') }}</a>
       <a class="pref-link" routerLink="/" [queryParams]="{view:'preferences'}" queryParamsHandling="merge">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
@@ -31,7 +32,7 @@
     <h1>{{ t('Search preferences') }}</h1>
     <p>{{ t('Stored in this browser on this device. Anyone sharing it can see saved items and history.') }}</p>
     <div class="panel">
-      <h2>{{ t('Appearance and privacy') }}</h2>
+      <h2>{{ t('General') }}</h2>
       <label>{{ t('Interface language') }}
         <select [value]="locale()" (change)="setLanguage($any($event.target).value)">
           <option value="en-NG">English (Nigeria)</option>
@@ -39,15 +40,39 @@
           <option value="ar-XB">{{ t('RTL pseudo-locale') }}</option>
         </select>
       </label>
-      <label>{{ t('SafeSearch') }} <input type="checkbox" [formControl]="safe" /></label>
-      <label>{{ t('Record recent searches') }} <input type="checkbox" [(ngModel)]="device.history"
-        (change)="device.write('remember',device.history)" /></label>
       <label>{{ t('Single-key shortcuts') }} <input type="checkbox" [(ngModel)]="device.shortcuts"
         (change)="device.write('keys',device.shortcuts)" /></label>
-      <small>{{ t('Loading thumbnails and video previews contacts external sites. Media stays hidden until you opt in.') }}</small>
     </div>
     <div class="panel">
-      <h2>{{ t('Default search sources') }}</h2>
+      <h2>{{ t('Appearance') }}</h2>
+      <label>{{ t('Theme') }}
+        <select [formControl]="theme">
+          @for (choice of ['System', 'Light', 'Dark']; track choice) {
+            <option [value]="choice.toLowerCase()">{{ t(choice) }}</option>
+          }
+        </select>
+      </label>
+    </div>
+    <div class="panel">
+      <h2>{{ t('Privacy and data') }}</h2>
+      <label>{{ t('Record recent searches') }} <input type="checkbox" [(ngModel)]="device.history"
+        (change)="device.write('remember',device.history)" /></label>
+      <button (click)="library.showModal()">{{ t('Saved and recent') }}</button>
+      <details><summary>{{ t('Privacy') }}</summary>
+  <p>{{ t('Suggestions use the local index. External search and Local + external send queries to the selected engine through the configured gateway.') }}</p>
+  <p>{{ t('Searches can appear in browser history and server logs. Loading thumbnails contacts external sites.') }}</p>
+  @if (config()?.clickMetrics) {
+    <p>{{ t('This instance counts result clicks by position without recording the URL or query in the metric.') }}</p>
+  }
+      </details>
+    </div>
+    <div class="panel">
+      <h2>{{ t('Search') }}</h2>
+      <label>{{ t('SafeSearch') }} <input type="checkbox" [formControl]="safe" /></label>
+      <small>{{ t('Default SafeSearch') }} · {{ t((config()?.defaultSafeSearch ?? true) ? 'on' : 'off') }}</small>
+      @if (config()?.engines?.length) {
+      <h3>{{ t('Default search sources') }}</h3>
+      <p>{{ t('External search sends your query to an external engine. Local + external also searches your local index.') }}</p>
       <p>{{ t('Choose a source for each category. External searches require permission before sending.') }}</p>
       @for (type of types; track type) {
         <div class="row end">
@@ -55,8 +80,8 @@
           <select [attr.aria-label]="t(type) + ' ' + t('source')" [ngModel]="preferred(type)?.mode || 'local'"
             (ngModelChange)="setDefault(type,$event,preferred(type)?.engine)">
             <option value="local">{{ t('Local index') }}</option>
-            <option value="live" [disabled]="!providers(type).length">{{ t('Live') }}</option>
-            <option value="blended" [disabled]="!providers(type).length">{{ t('Blended') }}</option>
+            <option value="live" [disabled]="!providers(type).length">{{ t('External search') }}</option>
+            <option value="blended" [disabled]="!providers(type).length">{{ t('Local + external') }}</option>
           </select>
           @if (preferred(type); as pref) {
             <select [attr.aria-label]="t(type) + ' ' + t('provider')" [ngModel]="pref.engine"
@@ -68,12 +93,9 @@
           }
         </div>
       }
+      } @else { <p>{{ t('Queries stay on this instance') }}</p> }
     </div>
-    <div class="row end">
-      <button (click)="reset()">{{ t('Reset preferences') }}</button>
-      <button aria-haspopup="dialog" (click)="settings.showModal()">{{ t('Settings') }}</button>
-      <button class="go" (click)="library.showModal()">{{ t('Saved and recent') }}</button>
-    </div>
+    <button (click)="reset()">{{ t('Reset preferences') }}</button>
     <p role="status">{{ t(message()) }}</p>
   </main>
 }
@@ -142,15 +164,17 @@
     }
   </nav>
   <div class="tools">
+    @if (available().length) {
     <select
       aria-label="{{ t('Source') }}"
       [ngModel]="mode"
       (ngModelChange)="selectMode($event)"
     >
       <option value="local">{{ t('Local index') }}</option>
-      <option value="live" [disabled]="!available().length">{{ t('Live') }}</option>
-      <option value="blended" [disabled]="!available().length">{{ t('Blended') }}</option>
+      <option value="live" [disabled]="!available().length">{{ t('External search') }}</option>
+      <option value="blended" [disabled]="!available().length">{{ t('Local + external') }}</option>
     </select>
+    }
     @if (mode !== 'local') {
       <select aria-label="{{ t('Engine') }}" [(ngModel)]="engine">
         @for (e of available(); track e.name) {
@@ -169,10 +193,10 @@
   </div>
   @if (filtered()) {
     <div class="chips">
-      @if (filters.domain) { <span>{{ filters.domain }}</span> }
-      @if (filters.language) { <span>{{ filters.language }}</span> }
-      @if (filters.from) { <span>{{ t('From') }} {{ day(filters.from) }}</span> }
-      @if (filters.to) { <span>{{ t('To') }} {{ day(filters.to) }}</span> }
+      @if (filters.domain) { <button (click)="apply(advanced,{...filters, domain:undefined})">{{ filters.domain }} ×</button> }
+      @if (filters.language) { <button (click)="apply(advanced,{...filters, language:undefined})">{{ filters.language }} ×</button> }
+      @if (filters.from) { <button (click)="apply(advanced,{...filters, from:undefined})">{{ t('From') }} {{ day(filters.from) }} ×</button> }
+      @if (filters.to) { <button (click)="apply(advanced,{...filters, to:undefined})">{{ t('To') }} {{ day(filters.to) }} ×</button> }
       <button (click)="apply(advanced,{})">{{ t('Clear filters') }}</button>
     </div>
   }
@@ -205,7 +229,11 @@
         <button (click)="search(r.didYouMean)">{{ t('Did you mean') }} {{ r.didYouMean }}?</button>
       }
       @if (!r.results.length) {
-        <p>{{ t('No matches. Try fewer words or another category. An empty index needs a crawl first.') }}</p>
+        @if (emptyIndex()) {
+          <p>{{ t('Your index is empty. Add a site in Administration to start searching.') }}</p>
+        } @else {
+          <p>{{ t('No matches.') }} {{ t(filtered() ? 'Try removing a filter.' : 'Try fewer words or another category.') }}</p>
+        }
       }
       @for (hit of r.results; track $index) {
         <article>
@@ -264,7 +292,12 @@
   <div class="row end"><h2>{{ t('Advanced filters') }}</h2><button aria-label="{{ t('Close') }}" (click)="advanced.close()">✕</button></div>
   <p>{{ t('Filters use the local index. External providers may ignore them.') }}</p>
   <label>{{ t('Domain') }} <input placeholder="example.org" maxlength="253" [(ngModel)]="draft.domain" /></label>
-  <label>{{ t('Result language') }} <input placeholder="en-NG" maxlength="32" [(ngModel)]="draft.language" /></label>
+  <label>{{ t('Result language') }} <input list="languages" placeholder="en-NG" maxlength="32" [(ngModel)]="draft.language" /></label>
+  <datalist id="languages">
+    @for (lang of ['en','en-NG','fr','ha','ig','yo','es','de','ar']; track lang) { <option [value]="lang"></option> }
+  </datalist>
+  <button (click)="range(7)">{{ t('Last 7 days') }}</button>
+  <button (click)="range(30)">{{ t('Last 30 days') }}</button>
   <p>{{ t('Last updated in the index, inclusive UTC dates. Undated pages are excluded when dates are set.') }}</p>
   <label>{{ t('From') }} <input type="date" [(ngModel)]="draft.from" /></label>
   <label>{{ t('To') }} <input type="date" [(ngModel)]="draft.to" /></label>
@@ -275,10 +308,11 @@
 <dialog #library aria-label="{{ t('Saved and recent') }}" class="library">
   <div class="row end"><h2>{{ t('Saved and recent') }}</h2><button aria-label="{{ t('Close') }}" (click)="library.close()">✕</button></div>
   <p>{{ t('Stored on this device. Reopened searches use the local index.') }}</p>
+  @if (removed) { <button (click)="undoClear()">{{ t('Undo clear') }}</button> }
   @for (list of lists; track list) {
     <div class="row end section-head">
       <h3>{{ t(list === 'saved' ? 'Saved' : 'Recent searches') }}</h3>
-      @if (device[list].length) { <button class="link-btn" (click)="device.remove(list)">{{ t('Clear all') }} {{ t(list) }}</button> }
+      @if (device[list].length) { <button class="link-btn" (click)="clearList(list)">{{ t('Clear all') }} {{ t(list) }}</button> }
     </div>
     @for (item of device[list]; track item) {
       <div class="entry">
@@ -288,7 +322,11 @@
           <small>@if (item.url || item.name !== item.query) { {{ item.url || item.query }} · }{{ t(item.kind) }} · {{ date(item.time) }}@if (item.query && describe(item.filters)) { · {{ describe(item.filters) }} }</small>
         </div>
         <div class="entry-actions">
-          @if (list === 'saved') { <button (click)="rename(item)">{{ t('Rename') }}</button> }
+          @if (list === 'saved') { @if (renaming === item) {
+              <input #name maxlength="256" aria-label="{{ t('New name') }}" [value]="item.name" (keydown.enter)="rename(item,name.value)" />
+              <button (click)="rename(item,name.value)">{{ t('Save') }}</button>
+              <button (click)="renaming = undefined">{{ t('Cancel') }}</button>
+            } @else { <button (click)="renaming = item">{{ t('Rename') }}</button> } }
           <button (click)="device.remove(list,$index)">{{ t('Remove') }}</button>
         </div>
       </div>
@@ -322,17 +360,6 @@
     <a [href]="c.source">{{ t('Source code for this version ↗') }}</a>
   }
 </footer>
-<dialog #settings aria-label="{{ t('Search settings') }}">
-  <div class="row end">
-    <h2>{{ t('Settings') }}</h2>
-    <button aria-label="{{ t('Close') }}" (click)="settings.close()">✕</button>
-  </div>
-  <p>{{ t('Personalise Hearth Search.') }}</p>
-  <button (click)="settings.close(); sources.showModal()">{{ t('Search source') }}</button>
-  <button (click)="settings.close(); privacy.showModal()">{{ t('Privacy') }}</button>
-  <button routerLink="/admin" (click)="settings.close()">{{ t('Administration') }}</button>
-  <p>{{ t('Default SafeSearch') }}: {{ t((config()?.defaultSafeSearch ?? true) ? 'on' : 'off') }}</p>
-</dialog>
 <dialog #appearance aria-label="{{ t('Appearance') }}">
   <div class="row end">
     <h2>{{ t('Appearance') }}</h2>
@@ -342,31 +369,6 @@
   @for (choice of ['System', 'Light', 'Dark']; track choice) {
     <button [attr.aria-pressed]="theme.value === choice.toLowerCase()"
       (click)="theme.setValue(choice.toLowerCase()); appearance.close()">{{ t(choice) }}</button>
-  }
-</dialog>
-<dialog #privacy aria-label="{{ t('Privacy') }}">
-  <div class="row end">
-    <h2>{{ t('Privacy') }}</h2>
-    <button aria-label="{{ t('Close') }}" (click)="privacy.close()">✕</button>
-  </div>
-  <p>{{ t('Suggestions use the local index. Live and Blended send queries to the selected engine via the configured gateway.') }}</p>
-  <p>{{ t('Searches can appear in browser history and server logs. Loading thumbnails contacts external sites.') }}</p>
-  @if (config()?.clickMetrics) {
-    <p>{{ t('This instance counts result clicks by position without recording the URL or query in the metric.') }}</p>
-  }
-</dialog>
-<dialog #sources aria-label="{{ t('Search source') }}">
-  <div class="row end">
-    <h2>{{ t('Search source') }}</h2>
-    <button aria-label="{{ t('Close') }}" (click)="sources.close()">✕</button>
-  </div>
-  <p>{{ t('Live sends your query to an external engine. Blended also searches your local index.') }}</p>
-  @for (choice of ['Local', 'Live', 'Blended']; track choice) {
-    <button [attr.aria-pressed]="mode === choice.toLowerCase()" [disabled]="choice !== 'Local' && !available().length"
-      (click)="selectMode(choice.toLowerCase()); sources.close()">{{ t(choice) }}</button>
-  }
-  @if (!available().length) {
-    <p>{{ t('No external engine configured for this category.') }}</p>
   }
 </dialog>
 <dialog #media class="gallery" aria-label="{{ t('Media preview') }}" (close)="preview = undefined; playing = false"

@@ -15,7 +15,7 @@ Use **Web**, **Images** or **Videos** to switch categories. Press `/` to focus t
 
 Local searches use your instance’s index. Live and blended searches require an authorised external provider and forward the query to the configured gateway. Check the selected source before submitting sensitive terms. Enabling thumbnails contacts external sites even when searching locally.
 
-Use the quick theme control for appearance and **Preferences** for SafeSearch, language, shortcuts, local history and preferred search sources. SafeSearch starts with the instance default. External forwarding always requires explicit permission. Use **Filters** for domain, language and update dates, **Saved and recent** for bookmarks and history, and **Report** to flag a result when enabled. Query text may appear in browser history and proxy logs.
+Use **Preferences** for appearance, SafeSearch, language, shortcuts, local history and preferred search sources. SafeSearch starts with the instance default. External forwarding always requires explicit permission. Use **Filters** for domain, language and update dates, **Saved and recent** for bookmarks and history, and **Report** to flag a result when enabled. Query text may appear in browser history and proxy logs.
 
 
 See [search experience and privacy](https://github.com/bolorundurowb/hearth-search/blob/master/docs/features/web-frontend.md#search-preferences-and-privacy).

@@ -1,13 +1,17 @@
-import { Component, inject, signal, OnDestroy } from '@angular/core';
+import { Component, HostListener, inject, signal, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { RouterLink, Router, ActivatedRoute } from '@angular/router';
 import { locale, t } from './locale';
 import { FormsModule } from '@angular/forms';
 import { Subscription, timer, forkJoin, of } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+let sessionToken = '';
+let expiry: ReturnType<typeof setTimeout>;
 
 interface Report { id: string; category: string; created: number; url: string; comment: string; resolved: boolean }
 interface Failure { jobId: string; occurred: number; host: string; reason: string }
-interface Summary { id: string; site: string; state: string; started?: number; visits?: number; lastVisit?: number }
+interface Summary { id: string; site: string; state: string; started?: number; visits?: number; lastVisit?: number; nextVisit?: number }
 interface Overview {
   jobs: Summary[];
   failures: Failure[];
@@ -36,6 +40,7 @@ interface Progress {
   lastVisit?: number;
   nextVisit?: number;
   searchable: boolean;
+  due: number;
 }
 
 const blank = () => ({
@@ -64,7 +69,7 @@ export class Admin implements OnDestroy {
   private read?: Subscription;
   private write?: Subscription;
   private polling = timer(5000, 5000).subscribe(() => {
-    if (this.dashboard() && !document.hidden && !this.busy() && !this.loading()) this.refresh();
+    if (this.dashboard() && !['Add site','Edit schedule','Settings','System'].includes(this.view) && !document.hidden && !this.busy() && !this.loading()) this.refresh();
   });
   readonly dashboard = signal<Overview | null>(null);
   readonly detail = signal<Progress | null>(null);
@@ -75,9 +80,73 @@ export class Admin implements OnDestroy {
   readonly preview = signal('');
   readonly states = ['running', 'paused', 'cancelled', 'completed'];
   readonly t = t;
-  readonly reports = signal<Report[]>([]);
+  readonly reports = signal<Report[] | null>(null);
   readonly date = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'medium' });
-  token = '';
+  token = sessionToken;
+  keys = Object.keys;
+  now = Date.parse;
+  reveal = false;
+  dirty = false;
+  later = false;
+  custom = false;
+  menu = false;
+  configured = signal<boolean | null>(null);
+  configuration = signal<Record<string, Record<string, unknown>>>({});
+  filter = '';
+  category = '';
+  reportPage = 0;
+  get filteredReports() {
+    return (this.reports() ?? []).filter(r => (!this.category || r.category === this.category) &&
+      (!this.filter || r.resolved === (this.filter === 'resolved')));
+  }
+  get outstanding() { return (this.reports() ?? []).filter(r => !r.resolved).length; }
+  label(key: string) { return key.replace(/([A-Z])/g, ' $1'); }
+  display(value: unknown) {
+    if (typeof value === 'boolean') return t(value ? 'on' : 'off');
+    return (Array.isArray(value) ? value.join(', ') : String(value ?? '')) || t('None');
+  }
+  interval(hours: number) {
+    return hours <= 24 || hours % 24 ? hours + ' ' + t('hours') : hours / 24 + ' ' + t('days');
+  }
+  private router = inject(Router);
+  private route = inject(ActivatedRoute);
+  constructor() {
+    this.http.get<{administration:boolean}>('/api/settings').subscribe(v => this.configured.set(v.administration));
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(() => {
+      if (this.dashboard() && !this.busy()) this.restore();
+    });
+    if (this.token) this.refresh();
+  }
+
+  private restore() {
+    const params = this.route.snapshot.queryParamMap;
+    const tab = params.get('view');
+    const id = params.get('site');
+    if (id && id === this.selected && this.view === 'Job details') return;
+    if (id && id === this.editing && this.view === 'Edit schedule') return;
+    if (!id && tab === this.view) return;
+    if (!this.canLeave()) {
+      const queryParams = this.view === 'Edit schedule' ? { site: this.editing } : { view: this.view };
+      this.router.navigate(['/admin'], { queryParams });
+      return;
+    }
+    this.dirty = false;
+    if (id && /^[a-f0-9]{32}$/.test(id)) this.open(id);
+    else if (tab === 'Reports') this.review();
+    else if (tab === 'Sites') this.jobs(this.page);
+    else if (tab && ['Search index','Settings','System','Add site'].includes(tab)) this.show(tab);
+    else if (this.view !== 'Overview') this.show('Overview');
+  }
+
+  canLeave() {
+    return !this.dirty || confirm(t('Discard unsaved changes?'));
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  warnBeforeUnload(event: BeforeUnloadEvent) {
+    if (this.dirty) event.preventDefault();
+  }
+
   site = '';
   state = '';
   page = 1;
@@ -105,8 +174,12 @@ export class Admin implements OnDestroy {
   disconnect() {
     this.read?.unsubscribe();
     this.write?.unsubscribe();
+    sessionToken = '';
+    clearTimeout(expiry);
+    this.reveal = this.dirty = false;
+    this.configuration.set({});
     this.dashboard.set(null);
-    this.reports.set([]);
+    this.reports.set(null);
     this.detail.set(null);
     this.stale.set(false);
     this.busy.set(false);
@@ -131,11 +204,21 @@ export class Admin implements OnDestroy {
       detail: this.selected
         ? this.http.get<Progress>('/api/crawl/' + this.selected + '/progress', options)
         : of(null),
+      reports: this.view === 'Reports' ? this.http.get<Report[]>('/api/reports', options) : of(null),
     }).subscribe({
-      next: ({ dashboard, detail }) => {
-        if (!this.dashboard()) this.message.set('');
+      next: ({ dashboard, detail, reports }) => {
+        const connecting = !this.dashboard();
+        if (connecting) {
+          this.message.set('');
+          sessionToken = this.token;
+          clearTimeout(expiry);
+          expiry = setTimeout(() => { sessionToken = ''; }, 15 * 60_000);
+        }
         this.dashboard.set(dashboard);
         this.detail.set(detail);
+        this.reports.set(reports);
+        if (this.reportPage * 10 >= this.filteredReports.length) this.reportPage = 0;
+        if (connecting) this.restore();
         this.stale.set(false);
         this.loading.set(false);
       },
@@ -153,8 +236,19 @@ export class Admin implements OnDestroy {
   }
 
   show(view: string) {
+    if (!this.canLeave()) return;
+    this.dirty = this.menu = false;
     this.view = view;
-    if (view !== 'Reports') this.reports.set([]);
+    window.scrollTo(0,0);
+    if (view !== 'Edit schedule') {
+      const queryParams = view === 'Job details' ? {site: this.selected} : {view};
+      const target = this.router.createUrlTree(['/admin'], {queryParams});
+      if (this.router.serializeUrl(target) !== this.router.url)
+        this.router.navigateByUrl(target);
+    }
+    if (view === 'Settings' || view === 'System')
+      this.send<Record<string, Record<string, unknown>>>('GET','/configuration',{}, data => this.configuration.set(data));
+    if (view !== 'Reports') this.reports.set(null);
     if (view === 'Overview') {
       this.applied = { site: '', state: '' };
       this.page = 1;
@@ -167,19 +261,24 @@ export class Admin implements OnDestroy {
       this.detail.set(null);
     }
     if (view === 'Add site') {
+      this.custom = this.later = false;
       this.editing = '';
       this.form = blank();
     }
   }
 
   jobs(page = 1) {
+    if (!this.canLeave()) return;
+    this.dirty = false;
     this.page = page;
     this.applied = { site: this.site.trim(), state: this.state };
-    this.show('Crawl jobs');
+    this.show('Sites');
     this.refresh();
   }
 
   open(id: string) {
+    if (!this.canLeave()) return;
+    this.dirty = false;
     this.detail.set(null);
     this.selected = id;
     this.show('Job details');
@@ -188,6 +287,7 @@ export class Admin implements OnDestroy {
 
   edit(job: Job) {
     const { seeds, limits, scope } = job.definition;
+    this.custom = ![24,168,720].includes(scope.intervalHours ?? 720);
     this.editing = job.id;
     this.form = { ...blank(), ...limits, seed: seeds[0], includeSubdomains: scope.includeSubdomains,
       intervalHours: scope.intervalHours ?? 720, paths: scope.excludedPaths.join('\n') };
@@ -204,11 +304,13 @@ export class Admin implements OnDestroy {
         this.preview.set(r.matches ? 'In scope. Destination and robots checks still apply.' : 'Excluded or outside the site scope.'));
     } else if (this.editing) {
       this.send('PUT', '/crawl/' + this.editing + '/schedule', body, () => {
+        this.dirty = false;
         this.open(this.editing);
         this.message.set('Schedule updated.');
       });
     } else {
       this.send<Job>('POST', '/crawl', body, (job, status) => {
+        this.dirty = false;
         this.open(job.id);
         if (status === 200) this.message.set('This URL already belongs to an active job. Your new settings were not applied.');
       });
@@ -223,18 +325,15 @@ export class Admin implements OnDestroy {
   review(id?: string, remove = false) {
     if (remove && !confirm(t('Delete this report?'))) return;
     if (id) {
-      this.send(remove ? 'DELETE' : 'POST', '/reports/' + id + (remove ? '' : '/resolve'), {}, () => this.review());
+      this.send(remove ? 'DELETE' : 'POST', '/reports/' + id + (remove ? '' : '/resolve'), {}, () => this.refresh());
     } else {
       this.show('Reports');
-      this.send<Report[]>('GET', '/reports', {}, reports => {
-        this.reports.set(reports);
-        if (!reports.length) this.message.set('No reports');
-      });
+      if (this.view === 'Reports') this.refresh();
     }
   }
 
   index(action: string) {
-    if (action === 'rebuild' && !confirm(t('Rebuild the entire index?'))) return;
+    if (action === 'rebuild' && !confirm(t('Rebuild all stored pages? Search stays available while the replacement index is built.'))) return;
     this.send('POST', '/index', { action }, () => {
       this.message.set('Request accepted. Check index progress below.');
       this.refresh();

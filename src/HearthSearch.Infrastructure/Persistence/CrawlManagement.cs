@@ -4,11 +4,11 @@ using HearthSearch.Core.Crawling;
 
 namespace HearthSearch.Infrastructure.Persistence;
 
-public sealed record JobSummary(string Id, string Site, string State, long? Started, long? Visits, long? LastVisit);
+public sealed record JobSummary(string Id, string Site, string State, long? Started, long? Visits, long? LastVisit, long? NextVisit);
 public sealed record VisitFailure(string JobId, string Host, string Reason, long Occurred);
 public sealed record JobPage(List<JobSummary> Jobs, bool More, long Active, List<VisitFailure> Failures);
 public sealed record JobProgress(CrawlJob Job, long? Visits, long? LastVisit, long? NextVisit, string? FirstDocument,
-    List<VisitFailure> Failures);
+    List<VisitFailure> Failures, long Due);
 
 internal sealed partial class CrawlFrontierStorage
 {
@@ -29,7 +29,8 @@ internal sealed partial class CrawlFrontierStorage
             const int size = 10;
             var jobs = new List<JobSummary>();
             Read(connection, """
-                SELECT j.id, j.seed_configuration, j.status, a.started, a.visits, a.last_visit
+                SELECT j.id, j.seed_configuration, j.status, a.started, a.visits, a.last_visit,
+                    (SELECT MIN(due_at) FROM crawl_frontier WHERE job_id = j.id AND status = 'pending')
                 FROM crawl_jobs j LEFT JOIN crawl_activity a ON j.id = a.job_id
                 WHERE ($state = '' OR j.status = $state)
                   AND ($site = '' OR a.site = $site OR (a.site IS NULL AND
@@ -39,7 +40,7 @@ internal sealed partial class CrawlFrontierStorage
             {
                 var seed = JsonSerializer.Deserialize<string[]>(row.GetString(1))![0];
                 jobs.Add(new(row.GetString(0), new Uri(seed).Authority, row.GetString(2),
-                    Optional(row, 3), Optional(row, 4), Optional(row, 5)));
+                    Optional(row, 3), Optional(row, 4), Optional(row, 5), Optional(row, 6)));
             }, ("$state", state), ("$site", site), ("$http", "[\"http://" + site + "/%"),
                 ("$https", "[\"https://" + site + "/%"), ("$offset", (page - 1) * size));
             token.ThrowIfCancellationRequested();
@@ -70,7 +71,14 @@ internal sealed partial class CrawlFrontierStorage
                 Read(connection, "SELECT MIN(due_at) FROM crawl_frontier WHERE job_id = $id AND status = 'pending'",
                     row => next = Optional(row, 0), ("$id", id));
             token.ThrowIfCancellationRequested();
-            return new JobProgress(job, visits, last, next, document, Failures(connection, id));
+            long due = 0;
+            if (next.HasValue)
+                Read(connection, """
+                    SELECT COUNT(*) FROM crawl_frontier
+                    WHERE job_id = $id AND status = 'pending' AND due_at <= $now
+                    """, row => due = row.GetInt64(0), ("$id", id), ("$now", Now));
+            token.ThrowIfCancellationRequested();
+            return new JobProgress(job, visits, last, next, document, Failures(connection, id), due);
         }, token);
 
     public bool Edit(string id, CrawlScope scope, CancellationToken token) =>

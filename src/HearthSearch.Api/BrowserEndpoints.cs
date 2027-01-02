@@ -95,6 +95,20 @@ public static class BrowserEndpoints
                 ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
         });
         if (options.AdminToken != null) ReportEndpoints.Map(api, admin);
+        admin.MapGet("/configuration", (IOptions<CrawlingOptions> crawling, IOptions<DatabaseOptions> database,
+            IOptions<IndexingOptions> indexing) => new
+        {
+            search,
+            crawling = crawling.Value,
+            providers = new
+            {
+                options.AllowForwarding, gateway = options.Gateway?.Authority,
+                engines = options.Engines.Select(engine => engine.Name), options.TimeoutMs, options.LiveConcurrency
+            },
+            privacy = new { options.ClickMetrics, search.DefaultSafeSearch },
+            database = database.Value,
+            indexing = indexing.Value
+        });
         CrawlManagementEndpoints.Map(admin);
         admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, ICrawlFrontier frontier,
             IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
