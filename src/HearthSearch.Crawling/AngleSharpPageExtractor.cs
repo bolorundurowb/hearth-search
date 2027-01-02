@@ -40,6 +40,16 @@ public sealed class AngleSharpPageExtractor(IUrlNormalizer urlNormalizer) : IPag
         var lists = ExtractTextItems(document.QuerySelectorAll("li"));
         var links = ExtractLinks(document, normalizedPageUrl);
         var media = ExtractMedia(document, normalizedPageUrl);
+        var anchors = new Dictionary<Uri, string>();
+        foreach (var anchor in document.QuerySelectorAll("a[href]"))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (HasIgnoredAncestor(anchor) || urlNormalizer.Normalize(anchor.GetAttribute("href") ?? "", normalizedPageUrl) is not Uri destination)
+                continue;
+            string label = ContentHasher.NormalizeWhitespace(anchor.TextContent);
+            if (label.Length > 0)
+                anchors.TryAdd(destination, label[..Math.Min(label.Length, 200)]);
+        }
 
         // Remove non-content elements before reading body text.
         foreach (var node in document.QuerySelectorAll("script, style, noscript, template, svg").ToArray())
@@ -63,7 +73,7 @@ public sealed class AngleSharpPageExtractor(IUrlNormalizer urlNormalizer) : IPag
             links,
             media,
             contentHash,
-            simHash);
+            simHash, anchors);
     }
 
     // Inner text on adjacent blocks needs a separator even when the source HTML is minified.

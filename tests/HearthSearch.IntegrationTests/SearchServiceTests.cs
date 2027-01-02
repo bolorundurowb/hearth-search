@@ -440,6 +440,63 @@ public sealed class SearchServiceTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task QualityRankingCollapsesCopiesAndDiversifiesHostsBeforePaging()
+    {
+        Add(Page("a", "garden", "first") with { ContentHash = "copy" },
+            Page("b", "garden", "second", "https://other.org/b") with { ContentHash = "copy" },
+            Page("c", "garden", "third"),
+            Page("d", "garden", "fourth", "https://third.org/d"));
+        var service = Service(new SearchOptions { PageSize = 2, DomainResultLimit = 1 });
+        var first = await service.SearchAsync(new SearchRequest("garden"), Token);
+        var second = await service.SearchAsync(new SearchRequest("garden", Page: 2), Token);
+        Assert.Equal(["a", "d"], Ids(first));
+        Assert.Equal(["c"], Ids(second));
+        Assert.Equal(3, first.Total);
+    }
+
+    [Fact]
+    public async Task IncomingAnchorRetrievesDestinationAndCanBeExcluded()
+    {
+        Add(Page("a", "Reference", "Details") with { IncomingAnchors = ["garden irrigation"] });
+        Assert.Equal(["a"], Ids(await Service().SearchAsync(new SearchRequest("garden irrigation"), Token)));
+        Assert.Empty(Ids(await Service().SearchAsync(new SearchRequest("reference -irrigation"), Token)));
+    }
+
+    [Fact]
+    public async Task NearbyWordsImproveRanking()
+    {
+        Add(Page("a", "Reference", "garden soil soil soil soil soil soil irrigation"),
+            Page("b", "Reference", "garden irrigation soil soil soil soil soil soil"));
+        var service = Service(new SearchOptions { ProximityBoost = 1 });
+        Assert.Equal("b", Ids(await service.SearchAsync(new SearchRequest("garden irrigation"), Token)).First());
+    }
+
+    [Fact]
+    public async Task SimHashCopiesCollapseAfterFiltersAndDistinctContentRemains()
+    {
+        string body = new string('x', 250);
+        Add(Page("a", "garden", body, "https://one.test/a") with { SimHash = 0x123456789abcdef0, ContentHash = "a" },
+            Page("b", "garden", body, "https://two.test/b") with { SimHash = 0x123456789abcdef1, ContentHash = "b" },
+            Page("c", "garden", body, "https://two.test/c") with { SimHash = 0xfedcba9876543210, ContentHash = "c" });
+        var service = Service();
+        Assert.Equal(["a", "c"], Ids(await service.SearchAsync(new SearchRequest("garden"), Token)));
+        Assert.Equal(["b", "c"], Ids(await service.SearchAsync(new SearchRequest("garden site:two.test"), Token)));
+    }
+
+    [Theory]
+    [InlineData("garden irrigation")]
+    [InlineData("irrigation garden")]
+    [InlineData("garden garden")]
+    public async Task ProximityPreservesEligibleResults(string query)
+    {
+        Add(Page("a", "Reference", "garden irrigation garden"),
+            Page("b", "Reference", "garden soil soil soil soil soil irrigation garden"));
+        var baseline = await Service(new SearchOptions { ProximityBoost = 0 }).SearchAsync(new SearchRequest(query), Token);
+        var boosted = await Service().SearchAsync(new SearchRequest(query), Token);
+        Assert.Equal(Ids(baseline).Order(), Ids(boosted).Order());
+    }
+
     private static double Gain(int grade, int rank) => (Math.Pow(2, grade) - 1) / Math.Log2(rank + 2);
 
     private static IEnumerable<string> Ids(SearchResponse response) =>

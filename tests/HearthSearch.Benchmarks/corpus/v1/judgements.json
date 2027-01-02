@@ -1,0 +1,8 @@
+[
+  {"Group":"navigational","Split":"tuning","Query":"crawl administration","Grades":{"crawl-administration":3}},
+  {"Group":"navigational","Split":"held-out","Query":"database schema migrations","Grades":{"database-schema":3}},
+  {"Group":"evergreen","Split":"tuning","Query":"BM25 ranking","Grades":{"local-search":3,"authority-and-freshness-reranking":2}},
+  {"Group":"evergreen","Split":"held-out","Query":"search API filters","Grades":{"search-api":3,"local-search":2}},
+  {"Group":"time-sensitive","Split":"tuning","Query":"container release rollback","Grades":{"container-packaging-and-release":3}},
+  {"Group":"time-sensitive","Split":"held-out","Query":"latest crawl failures","Grades":{"crawl-administration":3,"database-schema":1}}
+]

@@ -4,7 +4,7 @@ public readonly record struct LinkEdge(int SourceIndex, int DestinationIndex);
 
 public sealed record LinkGraphSnapshot(
     IReadOnlyList<string> DocumentIds,
-    IReadOnlyList<LinkEdge> Edges);
+    IReadOnlyList<LinkEdge> Edges, IReadOnlyList<string>? Hosts = null);
 
 public sealed record AuthorityScore(string DocumentId, double Score);
 

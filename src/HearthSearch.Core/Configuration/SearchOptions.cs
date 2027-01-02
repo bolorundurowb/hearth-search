@@ -10,6 +10,9 @@ public sealed class SearchOptions : IValidatableOptions
     /// <summary>
     /// Maximum number of candidate results retrieved before ranking.
     /// </summary>
+    public int NearDuplicateDistance { get; set; } = 3;
+    public int DomainResultLimit { get; set; } = 3;
+    public float ProximityBoost { get; set; } = 0.15f;
     public int CandidateCount { get; set; } = 200;
 
     /// <summary>
@@ -76,6 +79,8 @@ public sealed class SearchOptions : IValidatableOptions
 
     public IEnumerable<string> Validate()
     {
+        if (NearDuplicateDistance is < -1 or > 8 || DomainResultLimit < 0 || !float.IsFinite(ProximityBoost) || ProximityBoost is < 0 or > 1)
+            yield return "Invalid search quality options.";
         if (CandidateCount < 1)
         {
             yield return "Search:CandidateCount must be at least 1.";

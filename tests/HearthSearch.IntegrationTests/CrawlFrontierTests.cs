@@ -305,6 +305,47 @@ public sealed class CrawlFrontierTests : IDisposable
     }
 
     [Fact]
+    public async Task IncomingAnchorsSurviveLateDiscoveryReplayAndRemoval()
+    {
+        var options = new DatabaseOptions { Path = DatabasePath };
+        var extractor = new AngleSharpPageExtractor(new UrlNormalizer());
+        string destination = "https://a.test/next";
+        await using (var frontier = OpenFrontier())
+        {
+            await frontier.CreateJobAsync("job", Job("https://a.test/"), Token);
+            var seed = Assert.Single(await frontier.LeaseAsync(1, Token));
+            var page = await extractor.ExtractAsync(seed.Url, "<a href='/next'>Garden irrigation</a><a href='/next'>Menu</a>", Token);
+            Assert.True(await frontier.SaveAsync(seed, new(FetchOutcome.Ok, seed.Url), page, Token));
+            var next = Assert.Single(await frontier.LeaseAsync(1, Token));
+            var target = await extractor.ExtractAsync(next.Url, "<title>Reference</title><p>Details</p>", Token);
+            Assert.True(await frontier.SaveAsync(next, new(FetchOutcome.Ok, next.Url), target, Token));
+        }
+        await using (var outbox = new IndexOutbox(options))
+        {
+            var initial = await outbox.ReadAsync(Token);
+            var document = Assert.Single(initial.Changes, c => c.Document?.CanonicalUrl == destination).Document!;
+            Assert.Equal(["Garden irrigation"], document.IncomingAnchors);
+            await outbox.AcknowledgeAsync(initial.Changes.Select(c => c.Sequence).ToArray(), Token);
+            Assert.Equal(["Garden irrigation"], (await outbox.ScanAsync("", await outbox.LastIdAsync(Token), Token)).Single(d => d.CanonicalUrl == destination).IncomingAnchors);
+        }
+        time.Advance(crawling.RefreshInterval);
+        await using (var frontier = OpenFrontier())
+        {
+            var seed = Assert.Single(await frontier.LeaseAsync(1, Token));
+            Assert.Equal("/", seed.Url.AbsolutePath);
+            var page = await extractor.ExtractAsync(seed.Url, "<p>Removed link</p>", Token);
+            Assert.True(await frontier.SaveAsync(seed, new(FetchOutcome.Ok, seed.Url), page, Token));
+        }
+        await using (var outbox = new IndexOutbox(options))
+        {
+            var change = Assert.Single((await outbox.ReadAsync(Token)).Changes, c => c.Document?.CanonicalUrl == destination);
+            Assert.Empty(change.Document!.IncomingAnchors!);
+            Assert.Equal(2, change.Document.Version);
+            Assert.Empty((await outbox.ScanAsync("", await outbox.LastIdAsync(Token), Token)).Single(d => d.CanonicalUrl == destination).IncomingAnchors!);
+        }
+    }
+
+    [Fact]
     public async Task HostedCrawlerHonoursRetryAfterBeforePersisting()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);

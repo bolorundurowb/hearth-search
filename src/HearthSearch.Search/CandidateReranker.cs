@@ -6,7 +6,7 @@ using Lucene.Net.Util;
 
 namespace HearthSearch.Search;
 
-internal readonly record struct RankedCandidate(int DocId, string Id, double Score);
+internal readonly record struct RankedCandidate(int DocId, string Id, double Score, string Host, string? ContentHash, ulong? SimHash);
 
 /// <summary>
 /// Reranks a bounded BM25 candidate set using normalized text relevance, authority and freshness.
@@ -14,7 +14,9 @@ internal readonly record struct RankedCandidate(int DocId, string Id, double Sco
 internal sealed class CandidateReranker(SearchOptions options, TimeProvider timeProvider)
 {
     private const double MillisecondsPerDay = 86_400_000.0;
-    private sealed record Columns(NumericDocValues Authority, NumericDocValues UpdatedAt);
+    private sealed record Columns(NumericDocValues Authority, NumericDocValues UpdatedAt,
+        SortedDocValues? Host, SortedDocValues? ContentHash, NumericDocValues? SimHash, IBits? SimHashPresent);
+    private static readonly HashSet<string> LegacyHostField = [IndexFields.Host];
 
     public IReadOnlyList<RankedCandidate> Rerank(
         IndexSearcher searcher,
@@ -47,7 +49,11 @@ internal sealed class CandidateReranker(SearchOptions options, TimeProvider time
             var leaf = leaves[segment];
             var values = columns[segment] ??= new Columns(
                 leaf.AtomicReader.GetNumericDocValues(IndexFields.Authority),
-                leaf.AtomicReader.GetNumericDocValues(IndexFields.UpdatedAt));
+                leaf.AtomicReader.GetNumericDocValues(IndexFields.UpdatedAt),
+                leaf.AtomicReader.GetSortedDocValues(IndexFields.Host),
+                leaf.AtomicReader.GetSortedDocValues(IndexFields.ContentHash),
+                leaf.AtomicReader.GetNumericDocValues(IndexFields.SimHash),
+                leaf.AtomicReader.GetDocsWithField(IndexFields.SimHash));
             int row = hit.Doc - leaf.DocBase;
 
             // StableOrder already returned the identifier as the second sort key.
@@ -61,7 +67,11 @@ internal sealed class CandidateReranker(SearchOptions options, TimeProvider time
                 options.AuthorityWeight * authority +
                 options.FreshnessWeight * freshness) / totalWeight;
 
-            ranked[i] = new RankedCandidate(hit.Doc, id, combined);
+            string host = ReadString(values.Host, row) ?? searcher.Doc(hit.Doc, LegacyHostField).Get(IndexFields.Host);
+            string? hash = ReadString(values.ContentHash, row);
+            ulong? fingerprint = values.SimHashPresent?.Get(row) == true && values.SimHash is not null
+                ? unchecked((ulong)values.SimHash.Get(row)) : null;
+            ranked[i] = new RankedCandidate(hit.Doc, id, combined, host, hash, fingerprint);
         }
 
         Array.Sort(ranked, static (left, right) =>
@@ -71,6 +81,15 @@ internal sealed class CandidateReranker(SearchOptions options, TimeProvider time
         });
 
         return ranked;
+    }
+
+    private static string? ReadString(SortedDocValues? column, int row)
+    {
+        int ordinal = column?.GetOrd(row) ?? -1;
+        if (ordinal < 0) return null;
+        var value = new BytesRef();
+        column!.LookupOrd(ordinal, value);
+        return value.Utf8ToString();
     }
 
     internal static double ComputeFreshness(long updatedAtMs, long nowMs, double decayRate)

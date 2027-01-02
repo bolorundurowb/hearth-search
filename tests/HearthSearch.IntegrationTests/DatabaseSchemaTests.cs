@@ -27,7 +27,7 @@ public sealed class DatabaseSchemaTests : IDisposable
             Assert.Contains(table, names);
         reader.Close();
         command.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(5L, Convert.ToInt64(command.ExecuteScalar()));
+        Assert.Equal(6L, Convert.ToInt64(command.ExecuteScalar()));
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class DatabaseSchemaTests : IDisposable
         {
             foreach (string statement in new[]
             {
-                "DROP TABLE result_reports",
+                "ALTER TABLE links DROP COLUMN anchor_text", "DROP TABLE result_reports",
                 "DROP TABLE crawl_failures",
                 "DROP TABLE crawl_activity",
                 "DELETE FROM schema_migrations WHERE id >= 2",
@@ -68,7 +68,7 @@ public sealed class DatabaseSchemaTests : IDisposable
         query.CommandText = "SELECT group_concat(id || document_id || document_version || operation || COALESCE(processed_at, '-'), ' ') FROM index_changes";
         Assert.Equal("3a1upsert100 7b2delete- 8c1upsert-", query.ExecuteScalar());
         query.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(5L, Convert.ToInt64(query.ExecuteScalar()));
+        Assert.Equal(6L, Convert.ToInt64(query.ExecuteScalar()));
     }
 
     [Fact]

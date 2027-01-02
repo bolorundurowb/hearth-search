@@ -75,13 +75,31 @@ internal sealed partial class CrawlFrontierStorage
                 ("$data", details), ("$now", now), ("$id", id));
             Change(connection, "UPDATE crawl_activity SET first_document = $id WHERE job_id = $job AND first_document IS NULL",
                 ("$id", id), ("$job", lease.JobId));
+            var previousAnchors = new Dictionary<string, string>(StringComparer.Ordinal);
+            Read(connection, "SELECT destination_url, anchor_text FROM links WHERE source_document_id = $id AND anchor_text IS NOT NULL AND anchor_text <> ''",
+                row => previousAnchors.Add(row.GetString(0), row.GetString(1)), ("$id", id));
             Change(connection, "DELETE FROM links WHERE source_document_id = $id", ("$id", id));
             Change(connection, "DELETE FROM media WHERE document_id = $id", ("$id", id));
+            var affected = new HashSet<string>(StringComparer.Ordinal);
             foreach (var link in page.Links.Where(IsSupported).Distinct())
             {
                 token.ThrowIfCancellationRequested();
-                Change(connection, "INSERT INTO links(source_document_id, destination_url) VALUES ($id, $url)",
-                    ("$id", id), ("$url", link.AbsoluteUri));
+                Change(connection, "INSERT INTO links(source_document_id, destination_url, anchor_text) VALUES ($id, $url, $anchor)",
+                    ("$id", id), ("$url", link.AbsoluteUri), ("$anchor", page.Anchors?.GetValueOrDefault(link) ?? ""));
+                string label = page.Anchors?.GetValueOrDefault(link) ?? "";
+                if (previousAnchors.Remove(link.AbsoluteUri, out string? previous) ? previous != label : label.Length > 0)
+                    affected.Add(link.AbsoluteUri);
+            }
+            affected.UnionWith(previousAnchors.Keys);
+            foreach (string destination in affected)
+            {
+                token.ThrowIfCancellationRequested();
+                Change(connection, "UPDATE documents SET version = version + 1 WHERE canonical_url = $url AND id <> $id",
+                    ("$url", destination), ("$id", id));
+                Change(connection, """
+                    INSERT INTO index_changes(document_id, document_version, operation)
+                    SELECT id, version, 'upsert' FROM documents WHERE canonical_url = $url AND id <> $id
+                    """, ("$url", destination), ("$id", id));
             }
             foreach (var item in page.Media.DistinctBy(item => (item.Kind, item.Url)))
             {

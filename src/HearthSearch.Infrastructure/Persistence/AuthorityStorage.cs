@@ -14,9 +14,10 @@ public sealed class AuthorityStorage(DatabaseOptions options, TimeProvider? cloc
         {
             using var connection = DatabaseConnection.Open(options.Path);
             var ids = new List<string>();
+            var hosts = new List<string>();
             var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
 
-            using (var docCommand = DatabaseConnection.Command(connection, "SELECT id FROM documents ORDER BY id"))
+            using (var docCommand = DatabaseConnection.Command(connection, "SELECT id, host FROM documents ORDER BY id"))
             using (var reader = docCommand.ExecuteReader())
             {
                 while (reader.Read())
@@ -25,6 +26,7 @@ public sealed class AuthorityStorage(DatabaseOptions options, TimeProvider? cloc
                     string id = reader.GetString(0);
                     indexById[id] = ids.Count;
                     ids.Add(id);
+                    hosts.Add(reader.GetString(1));
                 }
             }
 
@@ -56,7 +58,7 @@ public sealed class AuthorityStorage(DatabaseOptions options, TimeProvider? cloc
                 }
             }
 
-            return new LinkGraphSnapshot(ids, edges);
+            return new LinkGraphSnapshot(ids, edges, hosts);
         }, cancellationToken), cancellationToken);
 
     public Task<AuthorityPublication> PublishGenerationAsync(

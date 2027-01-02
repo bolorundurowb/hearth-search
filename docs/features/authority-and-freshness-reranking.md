@@ -40,3 +40,5 @@ The combined score is the weighted average of the three normalized signals. Ties
 - `AuthorityAndFreshnessTests` covers link-graph reading, atomic generation publication, delta-based outbox reindexing, `IndexOutbox` authority loading, and `SearchService` reranking by authority and freshness.
 - `ConfigurationOptionsTests` covers validation of the new `IndexingOptions` and `SearchOptions` settings.
 - Existing `SearchServiceTests` relevance judgements (NDCG@10 >= 0.95) continue to pass with the default weights.
+
+See [Search quality and relevance evaluation](search-quality.md) for experimental host-aware weighting and measured initial results.

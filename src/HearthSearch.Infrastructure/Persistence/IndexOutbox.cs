@@ -31,7 +31,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
                 SELECT c.id, c.document_id, c.document_version, c.operation,
                     (SELECT MAX(document_version) FROM index_changes WHERE document_id = c.document_id),
                     d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at,
-                    COALESCE(a.score, 0.0)
+                    COALESCE(a.score, 0.0), d.content_hash
                 FROM index_changes c
                 LEFT JOIN documents d ON d.id = c.document_id
                 LEFT JOIN search_authority a ON a.document_id = c.document_id AND a.generation = $authorityGeneration
@@ -67,7 +67,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
             for (int i = 0; i < changes.Count; i++)
             {
                 if (changes[i].Document is { } document)
-                    changes[i] = changes[i] with { Document = document with { Media = Media(connection, document.Id, token) } };
+                    changes[i] = changes[i] with { Document = document with { Media = Media(connection, document.Id, token), IncomingAnchors = Anchors(connection, document.CanonicalUrl, token) } };
             }
             return new IndexBatch(pending, checkpoint, changes, full || changes.Count == options.BatchSize);
         }, token), token);
@@ -82,7 +82,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
             long authorityGeneration = Scalar(connection, "SELECT COALESCE(MAX(generation),0) FROM search_authority");
             using var command = DatabaseConnection.Command(connection, """
                 SELECT d.id, d.version, d.canonical_url, d.title, d.body, d.metadata, d.updated_at,
-                    COALESCE(a.score, 0.0)
+                    COALESCE(a.score, 0.0), d.content_hash
                 FROM documents d
                 LEFT JOIN search_authority a ON a.document_id = d.id AND a.generation = $authorityGeneration
                 WHERE d.id > $after AND d.id <= $through AND NOT EXISTS (
@@ -104,7 +104,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
             }
             row.Close();
             for (int i = 0; i < documents.Count; i++)
-                documents[i] = documents[i] with { Media = Media(connection, documents[i].Id, token) };
+                documents[i] = documents[i] with { Media = Media(connection, documents[i].Id, token), IncomingAnchors = Anchors(connection, documents[i].CanonicalUrl, token) };
             return documents;
         }, token), token);
 
@@ -119,13 +119,31 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
     {
         var metadata = row.IsDBNull(offset + 3) ? null : JsonSerializer.Deserialize<PageMetadata>(row.GetString(offset + 3));
         return new(id, version, row.GetString(offset), row.GetString(offset + 1), row.GetString(offset + 2),
-            metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(offset + 4), row.GetDouble(offset + 5), []);
+            metadata?.Headings ?? [], metadata?.Language ?? "", row.GetInt64(offset + 4), row.GetDouble(offset + 5), [], metadata?.Favicon?.AbsoluteUri, row.GetString(offset + 6), metadata?.SimHash);
     }
 
     private static long Scalar(DbConnection connection, string sql)
     {
         using var command = DatabaseConnection.Command(connection, sql);
         return Convert.ToInt64(command.ExecuteScalar());
+    }
+
+    private static List<string> Anchors(DbConnection connection, string url, CancellationToken token)
+    {
+        using var command = DatabaseConnection.Command(connection, """
+            SELECT d.host, MIN(l.anchor_text) FROM links l JOIN documents d ON d.id = l.source_document_id
+            WHERE l.destination_url = $url AND d.canonical_url <> $url AND l.anchor_text IS NOT NULL AND l.anchor_text <> ''
+            GROUP BY d.host ORDER BY d.host LIMIT 32
+            """, ("$url", url));
+        using var row = command.ExecuteReader();
+        var anchors = new List<string>();
+        while (row.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            string label = row.GetString(1);
+            anchors.Add(label[..Math.Min(label.Length, 200)]);
+        }
+        return anchors.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static List<IndexedMedia> Media(DbConnection connection, string id, CancellationToken token)

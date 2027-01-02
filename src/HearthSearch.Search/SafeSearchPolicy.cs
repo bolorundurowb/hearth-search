@@ -16,7 +16,7 @@ internal sealed class SafeSearchPolicy
     ];
 
     private static readonly string[] CheckedFields =
-        [IndexFields.Title, IndexFields.Headings, IndexFields.Body, IndexFields.MediaText];
+        [IndexFields.Title, IndexFields.Headings, IndexFields.Body, IndexFields.MediaText, IndexFields.IncomingAnchor];
 
     private readonly Analyzer analyzer;
     private readonly string[][] blockedSequences;
