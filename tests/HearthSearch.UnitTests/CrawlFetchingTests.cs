@@ -142,6 +142,46 @@ public sealed class CrawlFetchingTests
     }
 
     [Fact]
+    public async Task FetcherFollowsPublicRedirectsWhenExternalHostsAreAllowed()
+    {
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/robots.txt")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (request.RequestUri.AbsolutePath == "/to-external")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://outside.org/landing");
+                return redirect;
+            }
+
+            if (request.RequestUri.AbsolutePath == "/to-private")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("http://127.0.0.1/admin");
+                return redirect;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") };
+        });
+
+        using var fetcher = CreateFetcher(handler);
+        var scope = new CrawlScope(["example.org"], AllowExternal: true);
+
+        var external = await fetcher.Fetcher.FetchAsync(
+            new FetchRequest(new Uri("https://example.org/to-external"), Scope: scope), Token);
+        var privateRedirect = await fetcher.Fetcher.FetchAsync(
+            new FetchRequest(new Uri("https://example.org/to-private"), Scope: scope), Token);
+
+        Ensure.Must(external.Outcome).Be(FetchOutcome.Ok);
+        Ensure.Must(external.FinalUrl).Be(new Uri("https://outside.org/landing"));
+        Ensure.Must(privateRedirect.Outcome).Be(FetchOutcome.BlockedByPolicy);
+    }
+
+    [Fact]
     public async Task FetcherEnforcesRedirectLimitAndResponseSizeLimit()
     {
         var handler = new StubHttpHandler(request =>
