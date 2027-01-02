@@ -164,6 +164,11 @@ kbd {
   padding-left: 17px;
   margin-left: 5px;
 }
+.tools small:first-child {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
 .try {
   justify-content: center;
   margin-top: 26px;
@@ -716,4 +721,16 @@ main.preferences { margin: 20px auto; }
 }
 article .title:visited {
   color: color-mix(in srgb, var(--hearth-info), var(--hearth-text) 45%);
+}
+
+header, header .row, .entry-actions { flex-wrap: wrap; }
+header { gap: 8px; }
+summary { cursor: pointer; font-weight: 600; padding-block: 12px; }
+.entry-actions input { width: min(100%, 14rem); font: inherit; }
+.preferences .panel h2 { margin-top: 0; }
+.chips button { border: 1px solid var(--line); }
+@media(max-width: 600px) {
+  header { justify-content: center; }
+  header .row { gap: 4px; justify-content: center; }
+  header .pref-link { font-size: 14px; }
 }

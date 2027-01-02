@@ -5,28 +5,36 @@ Operators use the administration page to make an empty instance searchable, chec
 ## First crawl
 
 1. Set `Browser__AdminToken` to a random secret of at least 32 characters and restart the service. Use HTTPS. See the [operations guide](../operations.md).
-2. Open **Preferences → Settings → Administration** and [connect](../design/administration/connect.png) with the token. The page keeps it in memory only.
+2. Open **Administration** from the page header and [connect](../design/administration/connect.png) with the token. The setup instructions appear only when no token is configured.
 3. Select **Set up first crawl** on the [overview](../design/administration/setup.png). The button is available when the instance is ready.
-4. [Enter the site](../design/administration/add-site.png), a small page limit and any paths to exclude. Use **Preview match** to test a URL against the scope.
+4. [Enter the starting URL](../design/administration/add-site.png), how often to repeat the crawl and when to start. Open **Crawl limits and scope** to set a small page limit, include subdomains or exclude paths. Use **Preview match** to test a URL against the scope.
 5. Follow the [job](../design/administration/progress.png) until it reports **First page searchable**.
 
 You can skip setup and resume it later. If a job already exists, resuming opens it. Adding a URL that belongs to a running or paused job also opens that job, and the page explains that the new settings were not applied.
 
+## Session and navigation
+
+The token stays in the memory of the browser tab and is never written to browser storage. You can leave to search and return within 15 minutes of connecting without entering it again. Reloading the page or selecting **Disconnect** clears it at once.
+
+Overview, Sites, Search index, Reports, Settings, System and each site have their own address, such as `#/admin?view=Sites`. The browser's Back button works between them, and a saved address opens the same section after you connect. On narrow screens the sections are behind a menu button.
+
+Leaving the add or edit form with unsaved changes asks for confirmation.
+
 ## Instance health
 
-The [overview](../design/administration/overview.png) shows readiness, searchable pages, pending index changes, active jobs and the ten most recent failures. It refreshes every five seconds while the browser tab is visible.
+The [overview](../design/administration/overview.png) shows whether the service is ready, searchable pages, pending index changes, active sites and the ten most recent failures. It refreshes every five seconds while the browser tab is visible. Refreshing pauses while you edit a site or read the configuration.
 
 - If a refresh fails, the last values stay on screen with their time and a [stale data warning](../design/administration/stale.png).
 - If the first connection fails, the page says that the [service is unavailable](../design/administration/unavailable.png).
 - A value that was never recorded appears as **Unknown**. Zero means that the value is known to be zero.
 
-## Jobs and failures
+## Sites and failures
 
-**Crawl jobs** [lists ten jobs per page](../design/administration/jobs.png), newest first. Filter by exact host or by state. Open a job for its counters, schedule and [failure details](../design/administration/failed-visit.png).
+**Sites** [lists ten crawl jobs per page](../design/administration/jobs.png), newest first, with the last successful and next visit. Filter by exact host or by state. Open one for its counters, schedule and [failure details](../design/administration/failed-visit.png).
 
 Pause, resume and cancel ask for confirmation. If the job changed in the meantime, the page says so and loads the current state. Finished jobs remain in the list after a restart.
 
-Successful pages return to the queue for their next visit, so a recurring job stays in the running state.
+Successful pages return to the queue for their next visit, so a recurring job stays in the running state. The page shows such a job as **Scheduled** when no page is due or being fetched. **Due now** counts pages that can be visited immediately, and **Scheduled for later** counts refreshes and retries with a future time. The state filter uses the stored state, so scheduled jobs appear under running.
 
 ## Site schedules
 
@@ -43,6 +51,12 @@ Saving a schedule applies the exclusions to queued pages and to visits in progre
 
 When a page in a recurring job uses all its attempts, it is tried again after the repeat interval. In a job without an interval it is marked as failed. Robots rules, destination checks and host limits apply to every visit.
 
+## Index, reports and configuration
+
+- **Search index** applies pending changes or rebuilds the index from all stored pages. Search stays available during a rebuild. The index generation and checkpoint are under **Diagnostics**.
+- **Review reports** filters result reports by status and category and links to each reported page.
+- **Settings** and **System** show the values that the instance is using. They are read-only. Change them in the [deployment configuration](../operations.md#configuration) and restart the service. The admin token is never included.
+
 ## API
 
 All endpoints need the administration token. Responses are not cached.
@@ -51,7 +65,8 @@ All endpoints need the administration token. Responses are not cached.
 | --- | --- |
 | GET `/api/crawl?site=&state=&page=1` | Instance health, recent failures and one page of jobs |
 | POST `/api/crawl` | Create a job. Returns 202, or 200 with the existing job when a scheduled seed is already active |
-| GET `/api/crawl/{id}/progress` | Job, visits, next due time, recent failures and whether its first page is searchable |
+| GET `/api/crawl/{id}/progress` | Job, visits, pages due now (`due`), next due time, recent failures and whether its first page is searchable |
+| GET `/api/configuration` | Effective search, crawling, provider, privacy, database and indexing settings |
 | POST `/api/crawl/preview` | Test `sample` against the proposed scope. It does not fetch the URL |
 | PUT `/api/crawl/{id}/schedule` | Change the interval, scope, exclusions and next visit |
 | POST `/api/crawl/{id}/pause`, `/resume`, `/cancel` | Change the job state. Returns 409 if the state does not allow it |
@@ -78,10 +93,12 @@ Each job keeps its 20 most recent failures. A record holds the job, host, reason
 
 ## Verification
 
-CrawlFrontierTests covers schedule edits, exclusions, restarts, duplicate seeds, repeated lease expiry, filtered history and cancellation. DatabaseSchemaTests covers the upgrade. The [browser tests](../../web/tests/browser.test.mjs) follow a first crawl from connection to a searchable page. They also cover rejected tokens, failed visits, simultaneous cancellation, and stale and unavailable states. Contrast, labels and sideways scrolling are checked in both themes at 360 and 1280 pixels.
+CrawlFrontierTests covers schedule edits, due counts, exclusions, restarts, duplicate seeds, repeated lease expiry, filtered history and cancellation. DatabaseSchemaTests covers the upgrade. The [browser tests](../../web/tests/browser.test.mjs) follow a first crawl from connection to a searchable page. They also cover returning to a session, section addresses, unsaved changes, protected configuration, rejected tokens, failed visits, simultaneous cancellation, and stale and unavailable states. Contrast, labels and sideways scrolling are checked in both themes at 360 and 1280 pixels.
 
 ## Known limitations
 
+- **Sites** shows one entry for each crawl job. A host with several jobs, including cancelled ones, appears several times.
+- Settings cannot be changed in the interface, because the application has no storage for them.
 - Skipping setup lasts until you leave the page or disconnect.
 - The interface cannot change the seed, page limit or depth of an existing job. Cancel it and add the site again.
 - Jobs created before migration 5 show unknown visits and start times.

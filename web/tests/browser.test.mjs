@@ -128,14 +128,15 @@ const shot = async (page, name) => {
   if (process.env.HEARTH_SCREENSHOTS)
     await page.screenshot({ path: join(process.env.HEARTH_SCREENSHOTS, name + '.png'), fullPage: true });
 };
-const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
+const click = async (page, name) => {
+  if (['Sites','Search index','Settings','System','Overview'].includes(name) && await page.locator('.menu').isVisible())
+    await page.locator('.menu').click();
+  await page.getByRole('button', { name, exact: true }).click();
+};
 
 test('an administrator crawls a site and follows its progress', async (t) => {
   const page = await open(t);
-  await page.getByRole('link', { name: 'Preferences' }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await shot(page, 'settings');
-  await page.getByRole('button', { name: 'Administration' }).click();
+  await page.getByRole('link', {name:'Administration'}).click();
   await page.getByRole('heading', { name: 'Administration' }).waitFor();
   await shot(page, 'connect');
   await page.getByLabel('Admin token').fill('wrong');
@@ -152,7 +153,8 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await click(page, 'Skip setup');
   await click(page, 'Resume setup');
   await click(page, 'Set up first crawl');
-  await page.getByLabel('Seed URL').fill(seed);
+  await page.getByLabel('Starting URL').fill(seed);
+  await page.getByText('Crawl limits and scope').click();
   await page.getByLabel('Exclude path prefixes').fill('/private/');
   await page.getByLabel('Test URL').fill(seed + 'private/notes');
   await click(page, 'Preview match');
@@ -164,16 +166,16 @@ test('an administrator crawls a site and follows its progress', async (t) => {
     'all pages to be searchable',
     async () => (await total('oven')) === guides + 1 && (await total('kilns')) === 1,
   );
-  await click(page, 'Refresh now');
+  await click(page, 'Update status');
   await page.getByText(/First page searchable/).waitFor();
-  assert.equal(await page.getByText('Queued', {exact:true}).locator('..').locator('strong').innerText(), String(guides + 3));
+  await page.getByText('Scheduled for later · 15').waitFor();
   await shot(page, 'progress');
   page.once('dialog', dialog => dialog.accept());
   await click(page, 'Pause');
   await page.getByText('paused', { exact: true }).waitFor();
   await shot(page, 'paused');
   await click(page, 'Edit schedule');
-  await page.getByLabel('Repeat every').fill('24');
+  await page.getByLabel('Repeat').selectOption({label:'Every 24 hours'});
   await page.getByLabel('Scope').selectOption({label:'Host and subdomains'});
   await page.getByLabel('Exclude path prefixes').fill('/private/\n/account/');
   await shot(page, 'edit');
@@ -181,13 +183,13 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await page.getByText('Every 24 hours').waitFor();
   page.once('dialog', dialog => dialog.accept());
   await click(page, 'Resume');
-  await page.getByText('running', { exact:true }).waitFor();
+  await page.getByText('Scheduled', { exact:true }).waitFor();
   await click(page, '+ Add site');
-  await page.getByLabel('Seed URL').fill(seed);
+  await page.getByLabel('Starting URL').fill(seed);
   await click(page, 'Start crawl');
   await page.getByText(/already belongs to an active job/).waitFor();
   await page.getByText('Every 24 hours').waitFor();
-  await click(page, 'Crawl jobs');
+  await click(page, 'Sites');
   await page.getByLabel('Site host').fill('127.0.0.1');
   await page.getByRole('combobox', {name:'State', exact:true}).selectOption('running');
   await click(page, 'Filter');
@@ -199,7 +201,7 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await page.locator('button.item').first().waitFor();
   await shot(page, 'overview');
   await page.route('**/api/crawl?*', r => r.fulfill({status:503}));
-  await click(page, 'Refresh now');
+  await click(page, 'Update status');
   await page.getByText(/Stale data/).waitFor();
   await shot(page, 'stale');
 });
@@ -266,14 +268,12 @@ test('the keyboard alone reaches search, suggestions and dialogs', async (t) => 
   await page.getByRole('link', { name: 'Service manual' }).waitFor();
 
   await page.getByRole('link', { name: 'Preferences' }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).focus();
+  await page.getByRole('heading',{name:'Search preferences'}).waitFor();
+  await page.getByRole('button', {name:'Saved and recent'}).focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Search settings' });
-  await dialog.waitFor();
-  assert.equal(await dialog.evaluate((element) => element.contains(document.activeElement)), true);
+  await page.getByRole('dialog').waitFor();
   await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Settings');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Saved and recent');
 });
 
 test('failures are announced and can be retried', async (t) => {
@@ -391,7 +391,7 @@ test('management is protected, hides error details and reconciles cancellation r
   const cancel = () => fetch(path + '/cancel', { method:'POST', headers });
   const responses = await Promise.all([cancel(), cancel()]);
   assert.deepEqual(responses.map(r => r.status).sort(), [204, 409]);
-  await click(page, 'Refresh now');
+  await click(page, 'Update status');
   await page.getByText('cancelled', { exact:true }).waitFor();
   await shot(page, 'cancelled');
   await click(page, 'Disconnect');
@@ -401,6 +401,40 @@ test('management is protected, hides error details and reconciles cancellation r
   await click(page, 'Connect');
   await page.getByText(/Service unavailable/).waitFor();
   await shot(page, 'unavailable');
+});
+
+test('administration keeps its session, page addresses and unsaved changes', async t => {
+  const configuration = address + '/api/configuration';
+  assert.equal((await fetch(configuration)).status, 401);
+  const settings = await (await fetch(configuration, { headers: { Authorization: 'Bearer ' + token } })).text();
+  assert.match(settings, /perHostConcurrency/);
+  assert.equal(settings.includes(token), false);
+
+  const page = await open(t, '/#/admin?view=Settings');
+  await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
+  await page.getByRole('heading', { name: 'Instance settings' }).waitFor();
+  await page.locator('.top a').click();
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByText('Recent sites').waitFor();
+
+  await click(page, 'Sites');
+  await page.getByRole('heading', { name: 'Sites' }).waitFor();
+  await click(page, '+ Add site');
+  const start = page.getByLabel('Starting URL');
+  await start.fill('https://example.org/');
+  page.once('dialog', dialog => dialog.dismiss());
+  await click(page, 'Search index');
+  assert.equal(await start.inputValue(), 'https://example.org/');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.goBack();
+  await page.waitForURL(/view=Add%20site/);
+  assert.equal(await start.inputValue(), 'https://example.org/');
+  page.once('dialog', dialog => dialog.accept());
+  await click(page, 'Sites');
+  await page.getByRole('heading', { name: 'Sites' }).waitFor();
+  await page.reload();
+  await page.getByLabel('Admin token').waitFor();
 });
 
 // Covers WCAG success criterion 1.4.3 (text contrast), alternative text and unique identifiers.
@@ -479,13 +513,8 @@ for (const colorScheme of ['light', 'dark'])
       await page.getByRole('link', { name: 'Preferences' }).click();
       await page.getByRole('heading', { name: 'Search preferences' }).waitFor();
       await check('preferences');
-      for (const name of ['Search source', 'Privacy']) {
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        await check('settings');
-        await page.getByRole('button', { name, exact: true }).click();
-        await check(name);
-        await page.keyboard.press('Escape');
-      }
+      await page.getByText('Privacy', {exact:true}).click();
+      await check('privacy');
       await page.getByRole('link', { name: '← Back to search' }).click();
       await page.getByRole('button', { name: /Change theme, currently/ }).click();
       await check('Appearance');
@@ -513,12 +542,12 @@ for (const colorScheme of ['light', 'dark'])
       await check('administration');
       await page.getByLabel('Admin token').fill(token);
       await page.keyboard.press('Enter');
-      await page.getByText('Recent jobs').waitFor();
+      await page.getByText('Recent sites').waitFor();
       await check('dashboard');
       if (width === 360 && colorScheme === 'dark') await shot(page, 'mobile-overview');
-      await click(page, 'Crawl jobs');
+      await click(page, 'Sites');
       await check('jobs');
-      await page.locator('button.item').filter({hasText:'running'}).first().click();
+      await page.locator('button.item').filter({hasText:/Scheduled|running/}).first().click();
       await page.getByText('Site schedule').waitFor();
       await check('job progress');
       if (width === 360 && colorScheme === 'dark') await shot(page, 'mobile-job');
@@ -527,4 +556,10 @@ for (const colorScheme of ['light', 'dark'])
       if (width === 360 && colorScheme === 'dark') await shot(page, 'mobile-schedule');
       await click(page, 'Search index');
       await check('index health');
+      await click(page,'Settings');
+      await page.locator('summary').first().click();
+      await check('instance settings');
+      await click(page,'System');
+      await page.getByText('database',{exact:true}).click();
+      await check('system');
     });

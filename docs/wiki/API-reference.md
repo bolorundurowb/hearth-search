@@ -19,6 +19,7 @@ URL-encode search terms. Use `hasMore` to decide whether to request another web 
 | `PUT /api/crawl/{id}/schedule` | Edit recurring visits |
 | `POST /api/reports` | Submit a bounded result report when enabled |
 | `POST /api/crawl/{id}/cancel` | Cancel a crawl |
+| `GET /api/configuration` | Protected, read-only effective settings |
 | `POST /api/index` | Request a refresh or rebuild |
 
 Crawl routes and index actions require an `Authorization: Bearer <token>` header. Keep tokens out of URLs. See the [request contracts](https://github.com/bolorundurowb/hearth-search/blob/master/docs/features/search-api.md) for request bodies, limits and external forwarding requirements.

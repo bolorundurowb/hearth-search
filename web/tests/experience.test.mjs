@@ -160,8 +160,9 @@ test('preferences, filters, saved items, recent searches, shortcuts and reports'
   await page.getByText('Already saved').waitFor();
   await click(page, 'Saved and recent');
   await capture(page, 'library');
-  page.once('dialog', dialog => dialog.accept('Design guide'));
   await click(page, 'Rename');
+  await page.getByLabel('New name').fill('Design guide');
+  await click(page, 'Save');
   await page.getByText('Design guide').waitFor();
   await page.keyboard.press('Escape');
   await page.reload();
@@ -190,7 +191,7 @@ test('preferences, filters, saved items, recent searches, shortcuts and reports'
   await button(page, 'Resolve').waitFor();
   await capture(page, 'moderation');
   await click(page, 'Resolve');
-  await page.getByText('Resolved', { exact: true }).waitFor();
+  await page.locator('.entry').getByText('Resolved', { exact: true }).waitFor();
   page.once('dialog', dialog => dialog.accept());
   await click(page, 'Delete');
   await page.getByText(/No reports/).waitFor();
@@ -247,7 +248,7 @@ test('saved providers never grant consent and a shared URL starts locally', asyn
     engines, gateway: 'gateway.example.org', maximumQueryLength: 256, source: '/'
   } }));
   await page.reload();
-  await page.locator('.pref-link').click();
+  await page.locator('[routerlink="/"] .pref-link, a.pref-link[routerlink="/"]').click();
   const source = page.getByLabel('web source', { exact: true });
   await source.selectOption('live');
   await page.getByLabel('web provider').selectOption('Beacon');
@@ -271,7 +272,7 @@ test('saved providers never grant consent and a shared URL starts locally', asyn
   await page.locator('.count').waitFor();
   assert.equal(calls.at(-1).params.get('mode'), 'local');
   assert.equal(calls.at(-1).engine, undefined);
-  await page.locator('.pref-link').click();
+  await page.locator('[routerlink="/"] .pref-link, a.pref-link[routerlink="/"]').click();
   await click(page, 'Reset preferences');
   await page.getByRole('status').filter({hasText:'Preferences reset'}).waitFor();
   await until('source reset', async () => await source.inputValue() === 'local');
@@ -280,7 +281,18 @@ test('saved providers never grant consent and a shared URL starts locally', asyn
   await page.reload();
   await page.getByText('← Back to search').click();
   await page.locator('.count').waitFor();
-  assert.equal(await page.getByLabel('Source', { exact: true }).inputValue(), 'local');
+  assert.equal(await page.getByLabel('Source', { exact: true }).count(), 0);
+  assert.equal(calls.at(-1).params.get('mode'), 'local');
+});
+
+test('an empty index is distinguished from a search without matches', async t => {
+  const page = await open(t);
+  await search(page, 'hearth');
+  await page.getByText(/Your index is empty/).waitFor();
+  await page.route('**/api/index/status', route => route.fulfill({ json: { checkpoint: 4, pending: 0 } }));
+  await search(page, 'oven');
+  await page.getByText(/Try fewer words/).waitFor();
+  assert.equal(await page.getByText(/Your index is empty/).count(), 0);
 });
 
 test('blocked storage still permits searching and disabled keys leave focus alone', async t => {
@@ -291,7 +303,7 @@ test('blocked storage still permits searching and disabled keys leave focus alon
   }));
   await page.reload();
   await page.getByText(/Device storage unavailable/).waitFor();
-  await page.locator('.pref-link').click();
+  await page.locator('[routerlink="/"] .pref-link, a.pref-link[routerlink="/"]').click();
   await page.getByLabel('Single-key shortcuts').uncheck();
   await page.getByText('← Back to search').click();
   await search(page, 'hearth');

@@ -20,8 +20,8 @@ Download the [approved search prototype](docs/design/hearth-search.html) and ope
 
 Use the [container deployment guide](docs/features/container-packaging-and-release.md) to run with Docker Compose, or follow the development steps below to run from source. For Compose, pass the admin token into the container using a Compose override or secret-backed environment configuration. Configure a random administration token of at least 32 characters through `Browser__AdminToken`. Keep it in a secret store or your local environment.
 
-1. Open the local instance at http://localhost:4327 and go to **Preferences → Settings → Administration**. Enter the token and select **Connect**.
-2. Select **Set up first crawl**. Enter a public URL you have permission to crawl, set **Page limit** to 1 and **Depth** to 0, and select **Start crawl**.
+1. Open the local instance at http://localhost:4327 and select **Administration** in the header. Enter the token and select **Connect**.
+2. Select **Set up first crawl**. Enter a public URL you have permission to crawl. Open **Crawl limits and scope**, set **Page limit** to 1 and **Depth** to 0, and select **Start crawl**.
 3. Wait for **First page searchable**, then follow the results link or search for a distinctive word from the page.
 
 See the [crawl administration guide](docs/features/crawl-administration.md) for recurring schedules, exclusions and troubleshooting.

@@ -31,11 +31,12 @@ With the administrator bearer token, use `GET /api/reports`, `POST /api/reports/
 
 ## Administration
 
-Set `Browser__AdminToken` from a secret store to a high-entropy token of at least 32 characters. Use HTTPS and restrict access to trusted operators. Without this setting all administrative requests fail with 401. Enter the token in the administration view or send `Authorization: Bearer <token>`. The form holds it in memory only.
+Set `Browser__AdminToken` from a secret store to a high-entropy token of at least 32 characters. Use HTTPS and restrict access to trusted operators. Without this setting all administrative requests fail with 401. Enter the token in the administration view or send `Authorization: Bearer <token>`. The browser tab holds it in memory for up to 15 minutes after connecting so that you can return to administration. Reloading or disconnecting clears it.
 
 - POST `/api/crawl` with `{"seed":"https://example.org/","maximumPages":100,"maximumDepth":3}`. The API validates the destination and limits (1–100,000 pages and 0–20 levels), restricts the job to the seed host and returns 202 with the job and its location. Fetch-time destination and robots checks still apply.
 - The crawl endpoint also accepts a repeat interval, subdomain scope, excluded paths and a first visit time. See [crawl administration](crawl-administration.md#api) for these fields and for the job list, progress, preview, schedule, pause and resume endpoints.
 - GET `/api/crawl/{id}` returns the definition, numeric job state and counters. POST `/api/crawl/{id}/cancel` invalidates leases. See [continuous crawling](crawling-frontier-fetching-extraction.md).
+- GET `/api/configuration` returns the effective settings for the read-only Settings and System views. It omits the administrator token.
 - POST `/api/index` with `{"action":"refresh"}` to request reader refresh or `{"action":"rebuild"}` to queue a durable rebuild. Both return 202. A pending rebuild returns 409. Poll index status for progress. Refresh does not wait for all pending changes to be indexed.
 
 ## Choosing a live provider
@@ -62,7 +63,7 @@ Use a trusted private HTTPS gateway with JSON enabled, access to `/config`, expl
 }
 ```
 
-Select Live or Blended and an engine before submitting. The API requires the exact approved name in `X-Hearth-Forward` (for example `DuckDuckGo`). Missing consent or an unsupported selection returns 403. External mode is never inferred from low local recall. Keep an internet-facing deployment behind an authenticated, rate-limited proxy. The header indicates a selection and does not authenticate users.
+Select External search (live) or Local + external (blended) and an engine before submitting. The API requires the exact approved name in `X-Hearth-Forward` (for example `DuckDuckGo`). Missing consent or an unsupported selection returns 403. External mode is never inferred from low local recall. Keep an internet-facing deployment behind an authenticated, rate-limited proxy. The header indicates a selection and does not authenticate users.
 
 The provider checks enabled identifiers against the gateway catalogue, cached for one minute. Keep gateway configuration stable during this interval. It sends only the explicit engine identifier, query, page, language and SafeSearch setting via POST. Category expansion and query overrides can select other engines, so the adapter omits the category parameter and falls back on queries containing `!`, `&`, `<` or `>`. The gateway controls upstream SafeSearch support. No redirects or cookies are accepted.
 

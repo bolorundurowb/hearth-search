@@ -73,6 +73,7 @@ class Search {
   readonly error = signal('');
   readonly fallback = signal(false);
   readonly results = signal<Results | null>(null);
+  readonly emptyIndex = signal(false);
   readonly suggestions = signal<string[]>([]);
   readonly input = viewChild.required<ElementRef<HTMLInputElement>>('field');
   readonly query = new FormControl('', { nonNullable: true });
@@ -198,6 +199,7 @@ class Search {
               this.preview = undefined;
               document.querySelector<HTMLDialogElement>('dialog.gallery[open]')?.close();
               this.results.set(null);
+              this.emptyIndex.set(false);
               this.error.set('');
               this.loading.set(!!q);
               this.fallback.set(false);
@@ -247,7 +249,16 @@ class Search {
         this.loading.set(false);
         this.results.set(response?.body || null);
         this.fallback.set(response?.headers.has('X-Hearth-Fallback') || false);
+        if (response?.body?.results.length === 0 && this.mode === 'local') this.checkEmptyIndex();
       });
+  }
+
+  // The checkpoint stays at zero until the first page has been indexed.
+  private checkEmptyIndex() {
+    this.http.get<{ checkpoint: number; pending: number }>('/api/index/status').subscribe({
+      next: (status) => this.emptyIndex.set(status.checkpoint === 0 && status.pending === 0),
+      error: () => {},
+    });
   }
 
   setLanguage(value: string) {
@@ -322,8 +333,30 @@ class Search {
     this.message.set(hit && !item.url ? 'Invalid link' : this.device.add(item, 'saved'));
   }
 
-  rename(item: Entry) {
-    const name = prompt(t('New name'), item.name)?.trim();
+  range(days: number) {
+    const today = new Date();
+    this.draft.to = today.toISOString().slice(0,10);
+    today.setUTCDate(today.getUTCDate() - days + 1);
+    this.draft.from = today.toISOString().slice(0,10);
+  }
+
+  removed?: { list: 'saved' | 'recent'; entries: Entry[] };
+  clearList(list: 'saved' | 'recent') {
+    this.removed = { list, entries: [...this.device[list]] };
+    this.device.remove(list);
+  }
+  undoClear() {
+    if (!this.removed) return;
+    const {list, entries} = this.removed;
+    this.device[list] = [...this.device[list], ...entries].slice(0, list === 'saved' ? 100 : 20);
+    this.device.write(list, this.device[list]);
+    this.removed = undefined;
+  }
+
+  renaming?: Entry;
+  rename(item: Entry, value: string) {
+    const name = value.trim();
+    this.renaming = undefined;
     if (name) {
       item.name = name.slice(0, 256);
       this.device.write('saved', this.device.saved);
@@ -498,7 +531,7 @@ bootstrapApplication(App, {
     provideRouter(
       [
         { path: '', component: Search, pathMatch: 'full' },
-        { path: 'admin', loadComponent: () => import('./admin').then((m) => m.Admin) },
+        { path: 'admin', canDeactivate: [(component: {canLeave(): boolean}) => component.canLeave()], loadComponent: () => import('./admin').then((m) => m.Admin) },
         { path: '**', redirectTo: '' },
       ],
       withHashLocation(),
