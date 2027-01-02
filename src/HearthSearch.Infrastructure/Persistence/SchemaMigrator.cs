@@ -35,7 +35,24 @@ public static class SchemaMigrator
         CREATE TABLE search_analytics (
             day INTEGER NOT NULL, measure TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (day, measure)
         )
-        """]
+        """],
+        [
+            """
+            CREATE TABLE operator_audit (
+                id TEXT PRIMARY KEY, occurred INTEGER NOT NULL, actor TEXT NOT NULL,
+                action TEXT NOT NULL, outcome TEXT NOT NULL
+            )
+            """,
+            "CREATE INDEX audit_time ON operator_audit(occurred)",
+            """
+            CREATE TABLE operator_alerts (
+                id TEXT PRIMARY KEY, kind TEXT NOT NULL, opened INTEGER NOT NULL,
+                acknowledged INTEGER, recovered INTEGER
+            )
+            """,
+            "CREATE INDEX alert_state ON operator_alerts(recovered, opened)",
+            "CREATE INDEX failures_time ON crawl_failures(occurred)"
+        ]
     ];
 
     public static void Migrate(string path, CancellationToken cancellationToken = default)

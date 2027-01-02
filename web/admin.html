@@ -14,7 +14,7 @@
   <button class="menu" [attr.aria-expanded]="menu" (click)="menu = !menu">☰ {{ t(view) }}</button>
   <div class="workspace">
   <nav [class.expanded]="menu" aria-label="{{ t('Administration') }}">
-    @for (tab of ['Overview','Sites','Search index','Analytics','Providers','Settings','System']; track tab) {
+    @for (tab of ['Overview','Sites','Search index','Operations','Analytics','Providers','Settings','System']; track tab) {
       <button [attr.aria-current]="view === tab ? 'page' : null" [disabled]="busy()"
         (click)="tab === 'Sites' ? jobs() : show(tab)">{{ t(tab) }}</button>
     }
@@ -93,6 +93,50 @@
     <small>{{ t('Updated') }} {{ when(data.sampled) }} · {{ t('Every 5 seconds') }}</small>
     <button (click)="refresh()" [disabled]="loading() || busy()">{{ t('Update status') }}</button>
   </div>
+  }
+  @if (view === 'Overview' || view === 'Operations') {
+    @if (operations(); as log) {
+      @if (view === 'Overview') {
+        @for (alert of log.alerts; track alert.id) {
+          @if (!alert.acknowledged && !alert.recovered) {
+            <p class="notice-box" role="alert">{{ t('Active alert') }} · {{ t(alert.kind) }}
+              <button (click)="show('Operations')">{{ t('Review alert') }}</button>
+            </p>
+          }
+        }
+      } @else {
+        <section>
+          <h2>{{ t('Operational alerts') }}</h2>
+          <p>{{ t('Thresholds') }} · {{ log.crawlFailureThreshold }} {{ t('crawl failures in five minutes') }} ·
+            {{ log.indexLagThreshold }} {{ t('pending index changes') }} · {{ log.rebuildFailureThreshold }} {{ t('consecutive rebuild failures') }}</p>
+          @for (alert of log.alerts; track alert.id) {
+            <article class="entry">
+              <strong>{{ t(alert.kind) }} · {{ t(alert.recovered ? 'Recovered' : alert.acknowledged ? 'Acknowledged' : 'Active alert') }}</strong>
+              <small>{{ t('Opened') }} {{ when(alert.opened) }}</small>
+              @if (alert.acknowledged) { <small>{{ t('Acknowledged') }} {{ when(alert.acknowledged) }}</small> }
+              @if (alert.recovered) {
+                <small>{{ t('Recovered') }} {{ when(alert.recovered) }}</small>
+              } @else {
+                <p>{{ t(guidance[alert.kind]) }}</p>
+                @if (!alert.acknowledged) {
+                  <button [disabled]="busy()" (click)="acknowledge(alert)">{{ t('Acknowledge') }} · {{ t(alert.kind) }}</button>
+                }
+              }
+            </article>
+          } @empty { <p>{{ t('No alerts recorded.') }}</p> }
+        </section>
+        <section>
+          <h2>{{ t('Audit trail') }}</h2>
+          <p>{{ t('Latest 100 changes. Retention in days') }} · {{ log.auditRetentionDays }}</p>
+          @for (item of log.audit; track $index) {
+            <div class="item">
+              <span>{{ t(item.action) }}<small>{{ item.actor === 'Administrator token' ? t(item.actor) : item.actor }} · {{ when(item.occurred) }}</small></span>
+              <span class="badge">{{ t(item.outcome) }}</span>
+            </div>
+          } @empty { <p>{{ t('No changes recorded.') }}</p> }
+        </section>
+      }
+    } @else if (!loading()) { <p role="alert">{{ t('Alerts unavailable. Update status to retry.') }}</p> }
   }
   @if (view === 'Analytics') {
     <section>

@@ -4,7 +4,7 @@ import { RouterLink, Router, ActivatedRoute } from '@angular/router';
 import { locale, number, t } from './locale';
 import { session } from './session';
 import { FormsModule } from '@angular/forms';
-import { Subscription, timer, forkJoin, of } from 'rxjs';
+import { Subscription, timer, forkJoin, of, catchError } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 type Provider = { name: string; enabled: boolean; images: boolean; videos: boolean; health: string };
@@ -27,6 +27,15 @@ interface Report { id: string; category: string; created: number; url: string; c
 interface Activity {
   day: string | null; searches: number; zeroResults: number; averageMs: number | null;
   medianUpToMs: number | null; slowestUpToMs: number | null; topClicks: number; otherClicks: number;
+}
+interface Incident {
+  id: string; kind: 'Crawl' | 'Index lag' | 'Rebuild'; opened: number;
+  acknowledged: number | null; recovered: number | null;
+}
+interface Operations {
+  alerts: Incident[];
+  audit: { occurred: number; actor: string; action: string; outcome: string }[];
+  auditRetentionDays: number; crawlFailureThreshold: number; indexLagThreshold: number; rebuildFailureThreshold: number;
 }
 interface Analytics {
   enabled: boolean; clickMetrics: boolean; retentionDays: number; total: Activity; days: Activity[];
@@ -126,6 +135,20 @@ export class Admin implements OnDestroy {
     });
   }
 
+  readonly operations = signal<Operations | null>(null);
+  readonly guidance = {
+    'Crawl': 'Check recent failures in Sites, review scope and pause affected jobs if needed.',
+    'Index lag': 'Check disk space and index failures, then apply pending changes in Search index.',
+    'Rebuild': 'Check service logs, free space and permissions. Verify a successful rebuild in Search index.',
+  };
+
+  acknowledge(incident: Incident) {
+    this.send('POST', '/alerts/' + incident.id + '/acknowledge', {}, () => {
+      this.message.set('Alert acknowledged. Monitoring continues until recovery.');
+      this.refresh();
+    });
+  }
+
   readonly analytics = signal<Analytics | null>(null);
   readonly utcDay = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeZone: 'UTC' });
   days = 7;
@@ -206,7 +229,7 @@ export class Admin implements OnDestroy {
     if (id && /^[a-f0-9]{32}$/.test(id)) this.open(id);
     else if (tab === 'Reports') this.review();
     else if (tab === 'Sites') this.jobs(this.page);
-    else if (tab && ['Search index','Analytics','Providers','Settings','System','Add site'].includes(tab)) this.show(tab);
+    else if (tab && ['Search index','Operations','Analytics','Providers','Settings','System','Add site'].includes(tab)) this.show(tab);
     else if (this.view !== 'Overview') this.show('Overview');
   }
 
@@ -253,6 +276,7 @@ export class Admin implements OnDestroy {
     clearTimeout(expiry);
     this.reveal = this.dirty = false;
     this.configuration.set({});
+    this.operations.set(null);
     this.defaults = undefined;
     this.analytics.set(null);
     this.days = 7;
@@ -278,13 +302,16 @@ export class Admin implements OnDestroy {
     this.loading.set(true);
     const options = { headers: this.headers, timeout: 8000 };
     this.read = forkJoin({
+      operations: ['Overview', 'Operations'].includes(this.view)
+        ? this.http.get<Operations>('/api/operations', { ...options, params: { summary: this.view === 'Overview' } })
+          .pipe(catchError(() => of(null))) : of(null),
       dashboard: this.http.get<Overview>('/api/crawl', { ...options, params: { ...this.applied, page: this.page } }),
       detail: this.selected
         ? this.http.get<Progress>('/api/crawl/' + this.selected + '/progress', options)
         : of(null),
       reports: this.view === 'Reports' ? this.http.get<Report[]>('/api/reports', options) : of(null),
     }).subscribe({
-      next: ({ dashboard, detail, reports }) => {
+      next: ({ dashboard, detail, reports, operations }) => {
         const connecting = !this.dashboard();
         if (connecting) {
           this.message.set('');
@@ -292,6 +319,7 @@ export class Admin implements OnDestroy {
           clearTimeout(expiry);
           expiry = setTimeout(() => { sessionToken = ''; }, 15 * 60_000);
         }
+        this.operations.set(operations);
         this.dashboard.set(dashboard);
         this.detail.set(detail);
         this.reports.set(reports);
@@ -336,6 +364,10 @@ export class Admin implements OnDestroy {
         this.defaults = { ...data.defaults };
         this.maximum = data.crawling.maximumPageBudget;
       });
+    }
+    if (view === 'Operations') {
+      this.operations.set(null);
+      this.refresh();
     }
     if (view === 'Analytics') {
       this.analytics.set(null);
@@ -497,6 +529,9 @@ export class Admin implements OnDestroy {
               : 'Request failed. Inspect the URL again to check the stored page.');
           } else if (path === '/index' && error.status === 409) {
             this.message.set('A rebuild is already queued or running. Wait for it to finish.');
+            this.refresh();
+          } else if (path.startsWith('/alerts/')) {
+            this.message.set('Could not acknowledge this alert. Check its latest status.');
             this.refresh();
           } else if (path.startsWith('/analytics')) {
             this.analytics.set(null);

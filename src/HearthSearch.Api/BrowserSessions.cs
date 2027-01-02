@@ -10,6 +10,7 @@ namespace HearthSearch.Api;
 
 internal sealed class BrowserSessions(IOptions<BrowserOptions> configuration, TimeProvider clock)
 {
+    internal static readonly object ActorKey = new();
     private sealed record Session(string Name, string Role, DateTimeOffset Expires);
     public sealed record Credentials(string Name, string Key);
 
@@ -89,6 +90,7 @@ internal sealed class BrowserSessions(IOptions<BrowserOptions> configuration, Ti
                 return ValueTask.FromResult<object?>(Results.Unauthorized());
             if (management && session.Role != "operator")
                 return ValueTask.FromResult<object?>(Results.StatusCode(403));
+            if (management) http.Items[ActorKey] = session.Name;
         }
         return next(context);
     }

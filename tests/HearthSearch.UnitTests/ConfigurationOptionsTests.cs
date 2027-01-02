@@ -27,6 +27,18 @@ public sealed class ConfigurationOptionsTests
     }
 
     [Fact]
+    public void OperatorThresholdsAndRetentionAreBounded()
+    {
+        Ensure.Must(new BrowserOptions().Validate()).BeEmpty();
+        foreach (var options in new BrowserOptions[]
+        {
+            new() { AuditRetentionDays = 366 }, new() { IndexLagThreshold = 0 },
+            new() { CrawlFailureThreshold = 1001 }, new() { RebuildFailureThreshold = 0 }
+        })
+            Ensure.Must(options.Validate().Any()).BeTrue();
+    }
+
+    [Fact]
     public void DefaultsMatchInitialOperatingSettings()
     {
         var database = new DatabaseOptions();

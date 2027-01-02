@@ -142,7 +142,7 @@ const shot = async (page, name) => {
     await page.screenshot({ path: join(process.env.HEARTH_SCREENSHOTS, name + '.png'), fullPage: true });
 };
 const click = async (page, name) => {
-  if (['Sites','Search index','Analytics','Providers','Settings','System','Overview'].includes(name) && await page.locator('.menu').isVisible())
+  if (['Sites','Search index','Operations','Analytics','Providers','Settings','System','Overview'].includes(name) && await page.locator('.menu').isVisible())
     await page.locator('.menu').click();
   await page.getByRole('button', { name, exact: true }).click();
 };
@@ -592,6 +592,9 @@ for (const colorScheme of ['light', 'dark'])
       await click(page, 'Inspect URL');
       await page.getByText('Canonical URL').waitFor();
       await check('index health');
+      await click(page, 'Operations');
+      await page.getByRole('heading', { name: 'Audit trail' }).waitFor();
+      await check('operator alerts and audit trail');
       await click(page, 'Analytics');
       await page.getByRole('heading', { name: 'Daily totals' }).waitFor();
       await check('analytics');
@@ -761,4 +764,25 @@ test('the private sign-in screen gates search and returns after revocation', asy
   await page.keyboard.press('Enter');
   await page.getByText('Your session ended. Sign in again.').waitFor();
   assert.equal(await field(page).count(), 0);
+});
+
+test('operators acknowledge an alert by keyboard and see recovery', async t => {
+  const page = await open(t, '/#/admin?view=Operations');
+  const incident = { id: '98ef783dff7245c8952eb21f42131763', kind: 'Index lag', opened: Date.now() };
+  await page.route('**/api/operations?*', async route => {
+    const log = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...log, alerts: [incident] } });
+  });
+  await page.route('**/api/alerts/' + incident.id + '/acknowledge', route => {
+    incident.acknowledged = Date.now();
+    return route.fulfill({ status: 204 });
+  });
+  await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
+  await page.getByRole('button', { name: 'Acknowledge · Index lag' }).press('Enter');
+  await page.getByText('Index lag · Acknowledged', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /Acknowledge ·/ }).count(), 0);
+  incident.recovered = Date.now();
+  await page.getByRole('button', { name: 'Update status' }).press('Enter');
+  await page.getByText('Index lag · Recovered', { exact: true }).waitFor();
 });

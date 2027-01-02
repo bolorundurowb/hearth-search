@@ -15,7 +15,7 @@ public sealed record IndexStatus(long Generation, long Checkpoint, long Pending,
 }
 
 public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source, IOptions<IndexingOptions> configuration,
-    TimeProvider clock, ILogger<IndexWorker> logger) : BackgroundService, IAsyncDisposable
+    TimeProvider clock, ILogger<IndexWorker> logger, OperatorMonitor? monitor = null) : BackgroundService, IAsyncDisposable
 {
     private LuceneIndex Index => source.Current;
     private volatile IndexStatus status = new(0, 0, 0, 0, 0);
@@ -137,10 +137,12 @@ public sealed class IndexWorker(IndexOutbox outbox, LuceneSearcherSource source,
                 }
             }, token);
             await AcknowledgeAsync(token);
+            if (monitor != null) await monitor.RebuildAsync(true);
             logger.LogInformation("Activated index generation {Generation}", source.Name);
         }
         catch
         {
+            if (monitor != null && !token.IsCancellationRequested) await monitor.RebuildAsync(false);
             // The candidate was discarded, or its changes will be applied again to the active index.
             applied.Clear();
             appliedStale = 0;
