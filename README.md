@@ -4,11 +4,13 @@
 
 # Hearth Search
 
-Hearth Search is a self-hosted search engine for websites you choose. Crawl a collection such as documentation sites, then search their pages, images and videos from your browser or through a JSON API. You can keep searching while the index updates or rebuilds.
+Hearth Search is a self-hosted search engine. An operator starts from seed URLs, and a public-web crawl follows eligible links onto other hosts so the instance builds its own private index. Search those pages, images and videos from your browser or through a JSON API. You can keep searching while the index updates or rebuilds.
+
+A single instance cannot copy the entire internet. It gathers as much public information as its crawl budget, robots rules, storage and hardware allow. See [issue 106](https://github.com/bolorundurowb/hearth-search/issues/106).
 
 ## What works today
 
-- The [crawler](docs/features/crawling-frontier-fetching-extraction.md) schedules visits, observes host limits and resumes interrupted work. AngleSharp extracts text, links and media.
+- The [crawler](docs/features/crawling-frontier-fetching-extraction.md) schedules visits, observes host limits and resumes interrupted work. AngleSharp extracts text, links and media. Administration starts a public-web crawl by default. The crawl API stays on the seed host unless `allowExternal` is true.
 - [Embedded Turso](docs/features/transactional-persistence.md) stores documents and pending index changes together. The [Lucene.NET worker](docs/features/lucene-index-schema.md) applies those changes and can rebuild a lost index.
 - The [local search service](docs/features/local-search.md) supports web, image and video queries, BM25 ranking, snippets, spelling suggestions, autocomplete and SafeSearch. Applications can call `ISearchService` directly.
 
@@ -24,7 +26,7 @@ Use the [container deployment guide](docs/features/container-packaging-and-relea
 2. Select **Set up first crawl**. Enter a public URL you have permission to crawl. Open **Crawl limits and scope**, set **Page limit** to 1 and **Depth** to 0, and select **Start crawl**.
 3. Wait for **First page searchable**, then follow the results link or search for a distinctive word from the page.
 
-See the [crawl administration guide](docs/features/crawl-administration.md) for recurring schedules, exclusions and troubleshooting.
+New crawls follow the public web until the page limit is reached. See the [crawl administration guide](docs/features/crawl-administration.md) for extra starting URLs, host exclusions, recurring schedules and troubleshooting.
 
 ## Development
 

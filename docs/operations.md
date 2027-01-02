@@ -187,7 +187,7 @@ Database migrations run at start-up and are not reversible. An older version ref
 
 To roll back, stop the new version, [restore](#restore) the backup and start the previous version. Anything crawled after the upgrade is lost, so check the new version before you start large crawls.
 
-Hearth Search does not import data from other search engines. A new installation starts empty and is filled by crawling.
+Hearth Search does not import data from other search engines. A new installation starts empty and is filled by crawling. Administration starts a public-web crawl from the seed URLs you enter. Set a page limit that matches the disk and time you can give the instance. One instance cannot copy the entire internet.
 
 ## Known limits
 

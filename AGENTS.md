@@ -3,6 +3,7 @@
 ## Architecture
 
 - Follow [technical plan](docs/technical-plan.md), [docs/architecture.md](docs/architecture.md) and the corresponding GitHub issue. Update architecture and feature documentation for material architectural decisions.
+- Hearth Search is a self-hosted search engine that should build a private crawled index of the public web from seed URLs. A single instance cannot copy the entire internet. Keep crawl budgets, robots rules, destination checks and host limits in any open-web crawl work.
 - Target .NET 10. Use the planned modular solution with Core independent of infrastructure and API as the composition root.
 - Use embedded Turso 0.8.3 as authoritative persistence and Lucene.NET as a rebuildable search index. Run synchronous Turso operations on dedicated bounded database workers, exposing asynchronous queue admission and completion to callers. Use explicit concurrent write transactions and fresh connections for conflict retries.
 - Keep crawling, indexing and query execution independently bounded. Use asynchronous I/O where supported, cancellation tokens, typed options, dependency injection and structured logging. Cancel queued database work and check cancellation between bounded native operations.

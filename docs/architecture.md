@@ -1,6 +1,6 @@
 # Architecture
 
-Hearth Search is a self-hosted web search and discovery engine. The [technical implementation plan](technical-plan.md) defines the complete target design and delivery phases. This document describes the module boundaries and enduring architectural decisions, and records implementation status.
+Hearth Search is a self-hosted web search and discovery engine. An operator starts from seed URLs, and a public-web crawl follows eligible links onto other hosts to build a private local index. A single instance cannot copy the entire internet; it gathers as much as its crawl budget, politeness rules, storage and hardware allow. The [technical implementation plan](technical-plan.md) defines the complete target design and delivery phases. This document describes the module boundaries and enduring architectural decisions, and records implementation status.
 
 ## Search preferences and reports
 
@@ -50,7 +50,7 @@ Persist document updates and corresponding index changes atomically. Cancel queu
 
 ### Crawling and recovery
 
-Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsing and persistence independently and propagate backpressure. Apply destination and redirect validation, robots policies, timeouts, response-size limits and per-host controls. Persist accepted work so jobs can recover across restarts. Jobs with `AllowExternal` may enqueue eligible public links on other hosts. `POST /api/crawl` accepts `allowExternal` and keeps site-scoped jobs as the default.
+Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsing and persistence independently and propagate backpressure. Apply destination and redirect validation, robots policies, timeouts, response-size limits and per-host controls. Persist accepted work so jobs can recover across restarts. Jobs with `AllowExternal` enqueue eligible public links on other hosts until the page budget is reached, the job is paused or cancelled, or no eligible URLs remain. Administration starts new jobs with that setting. `POST /api/crawl` accepts `allowExternal` and keeps site-scoped jobs as the API default. Existing jobs keep the scope stored when they were created.
 
 ### Indexing and search
 

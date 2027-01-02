@@ -1,6 +1,6 @@
 # Hearth Search technical implementation plan
 
-This plan sets out the design and delivery phases for Hearth Search, a self-hosted web search engine. It covers work in progress and proposed features. See the [architecture](architecture.md) for the current implementation and the [feature guides](README.md) for operational details.
+This plan sets out the design and delivery phases for Hearth Search, a self-hosted web search engine. An operator starts from seed URLs, and the crawler follows eligible public links so the instance builds a private local index of the web. A single instance cannot copy the entire internet. It covers work in progress and proposed features. See the [architecture](architecture.md) for the current implementation and the [feature guides](README.md) for operational details.
 
 ## Visual identity and theme
 
@@ -41,7 +41,9 @@ Use the supplied stylesheet as the starting point for theme implementation. Appl
 
 ## 1. Objective and scope
 
-Build Hearth Search in C# on .NET 10. One application should serve queries while it crawls sites and updates its index. Preserve the search capabilities and browser experience documented in the GhostSearch audit while implementing storage and retrieval independently. Trademark and domain availability have not been checked.
+Build Hearth Search in C# on .NET 10. One application should serve queries while it crawls the public web from seed URLs and updates its private index. Preserve the search capabilities and browser experience documented in the GhostSearch audit while implementing storage and retrieval independently. Trademark and domain availability have not been checked.
+
+Administration starts a public-web crawl by default. The crawl API keeps a job on the seed host unless `allowExternal` is true. [Issue 106](https://github.com/bolorundurowb/hearth-search/issues/106) tracks the remaining open-web crawl, operator budget and capacity work.
 
 The [Phase 0 source audit](phase-0/ghostsearch-audit.md) inventories the upstream schema, routes, ranking logic and dependencies. GhostSearch has no declared licence. Hearth Search will implement the required behaviour independently unless compatible reuse permission is established.
 
@@ -145,7 +147,7 @@ Use relational indexes on canonical URL, due frontier state, document version, l
 4. Extract text, headings, lists, metadata, favicons, images, videos and outbound links with AngleSharp.
 5. Compute exact hashes and SimHash, assigning canonical identity and suppressing near duplicates consistently.
 6. Persist document, links, media and index-change event in one transaction, then complete the frontier lease.
-7. Schedule eligible links and refreshes using depth, authority, age and previous outcomes.
+7. Schedule eligible links and refreshes using depth, authority, age and previous outcomes. A public-web job follows eligible public links onto other hosts.
 
 Use bounded Channel<T> instances for transient handoffs. Channel wait propagates backpressure. Keep recoverable work in Turso so crashes never lose accepted URLs. Separate I/O-bound tasks from CPU-bound extraction and hash work, with configurable CPU parallelism. A checkpointed job can pause, cancel or resume. Use timeouts, bounded retries with jitter, Retry-After handling and a failed-work state for persistent problems. A 304 updates crawl metadata without unnecessarily indexing unchanged content.
 
@@ -313,7 +315,7 @@ Initial GitHub repository configuration:
 
 ## 11. Delivery phases
 
-Phase 8a covers [first-run setup and crawl management](features/crawl-administration.md). Store each site's schedule with its crawl job, keep a short failure history without full URLs and apply exclusions to work that is already queued.
+Phase 8a covers [first-run setup and crawl management](features/crawl-administration.md). Store each job's schedule with the crawl, keep a short failure history without full URLs and apply exclusions to work that is already queued. Administration can start a public-web crawl from several seeds.
 
 Phase 8b covers the [search experience](features/web-frontend.md#search-preferences-and-privacy). Keep personal search lists on the device, apply advanced filters before ranking and store optional result reports separately from search telemetry. The [reports API](features/search-api.md#result-reports) defines submission limits, access and expiry.
 
@@ -332,7 +334,7 @@ Phase 8b covers the [search experience](features/web-frontend.md#search-preferen
 
 ## 12. Rollout
 
-Hearth Search starts with an empty database and fills it by crawling. Importing GhostSearch data is out of scope.
+Hearth Search starts with an empty database and fills it by crawling. The intended crawl starts from seed URLs and continues across eligible public hosts until the operator budget is reached. Importing GhostSearch data is out of scope. A single instance cannot hold the entire internet.
 
 1. Back up the database before each upgrade. Schema migrations run at start-up.
 2. Check readiness and index status after the upgrade. Rebuild the Lucene index from the database when required.
@@ -381,12 +383,14 @@ Preserve all required third-party notices, provide corresponding source for dist
 | Live provider availability | Optional isolated provider with timeout and local fallback |
 | Relevance regressions | Fixed corpus and labelled query evaluation |
 | Unknown repository licence or schema | Review source and permissions before copying or distributing existing assets or code |
+| Open-web crawl exceeds one machine | Keep an operator page or storage budget, host politeness, robots rules and destination checks. Measure capacity in #82. Do not claim a complete copy of the internet. |
 
 ## 15. Definition of done
 
 - [ ] C# application runs with Turso as authoritative persistent data store.
 - [ ] Database concurrency, bounded worker queues, caller-facing asynchronous completion and cancellation behaviour verified with load and conflict tests.
 - [ ] Continuous crawl and indexing with restart-safe durable jobs.
+- [ ] Open-web crawl from seed URLs into a private local index, within an operator budget, as tracked in #106.
 - [ ] Search continues while crawling, indexing and rebuilding.
 - [ ] Web, image, video and supported query operators validated.
 - [ ] Live provider supported or its remaining availability limitation documented.

@@ -61,7 +61,7 @@ When a local search finds nothing, the page checks the index checkpoint. If noth
 
 ## Administration
 
-The administration page shows instance health, guides the first crawl and manages jobs and site schedules. See [crawl administration](crawl-administration.md) for its screens and behaviour.
+The administration page shows instance health, guides the first crawl and manages jobs and crawl schedules. New crawls default to the public web. See [crawl administration](crawl-administration.md) for its screens and behaviour.
 
 ## Contributing translations
 

@@ -4,7 +4,7 @@ Provide this prompt with the [logo](../assets/branding/hearth-search-logo.png), 
 
 ## Product overview
 
-Design an interactive Angular application for people who run their own search engine. Users should be able to start a crawl, monitor indexing and search the pages they have collected. Make it clear when a search will send a query to an external provider. Write interface text in Nigerian English (en-NG).
+Design an interactive Angular application for people who run their own search engine. Operators should be able to start a public-web crawl from seed URLs, monitor indexing and search the pages they have collected. Make it clear that one instance cannot copy the entire internet, and when a search will send a query to an external provider. Write interface text in Nigerian English (en-NG).
 
 ## Visual direction
 
