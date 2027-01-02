@@ -50,6 +50,18 @@ public sealed class PageRankCalculatorTests
     }
 
     [Fact]
+    public void HostWeightingFavoursIndependentReferences()
+    {
+        var graph = new LinkGraphSnapshot(["a", "b", "menu", "resource", "external"],
+            [new(0, 2), new(0, 3), new(1, 2), new(1, 3), new(4, 3)],
+            ["site", "site", "site", "resource", "external"]);
+        var baseline = PageRankCalculator.Compute(graph, cancellationToken: Token);
+        var weighted = PageRankCalculator.Compute(graph, cancellationToken: Token, internalLinkWeight: 0.25, distinctReferringHosts: true);
+        Assert.True(weighted[2].Score < baseline[2].Score);
+        Assert.Equal(1.0, weighted[3].Score, 6);
+    }
+
+    [Fact]
     public void RejectsInvalidParameters()
     {
         var graph = new LinkGraphSnapshot(["a"], []);

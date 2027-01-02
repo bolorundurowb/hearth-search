@@ -31,3 +31,5 @@ Start with the [setup instructions](../README.md#development) to build the solut
 Follow the [contribution guide](CONTRIBUTING.md) and write in Nigerian English (en-NG). Add or update a guide in `docs/features/` with each feature change. Use a lower-case filename with hyphens and link it from this page.
 
 Explain who needs the feature and how to use it. Cover its contracts, configuration, defaults, dependencies, operational risks, recovery steps and known limitations. Record how to verify the behaviour and explain any design trade-offs. Clearly identify planned work. Update the architecture and technical plan when a decision changes the design.
+
+- [Search quality and relevance evaluation](features/search-quality.md)

@@ -3,6 +3,9 @@ namespace HearthSearch.Core.Indexing;
 // Field names shared by the index writer and the query pipeline. Renaming a field requires a new schema version.
 public static class IndexFields
 {
+    public const string ContentHash = "content_hash";
+    public const string SimHash = "sim_hash";
+    public const string IncomingAnchor = "incoming_anchor";
     public const string Id = "id";
     public const string DocumentVersion = "version";
     public const string Url = "url";

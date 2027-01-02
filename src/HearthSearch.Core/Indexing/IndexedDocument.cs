@@ -22,4 +22,4 @@ public sealed record IndexedDocument(
     long UpdatedAt,
     double Authority,
     IReadOnlyList<IndexedMedia> Media,
-    string? FaviconUrl = null);
+    string? FaviconUrl = null, string? ContentHash = null, ulong? SimHash = null, IReadOnlyList<string>? IncomingAnchors = null);

@@ -111,3 +111,5 @@ These figures do not include HTTP, crawling or concurrent load. The [mixed workl
 - Subdomain filters examine every distinct host in the index, so their cost grows with the number of hosts.
 - Vocabulary completion examines the first 500 matching terms per field in alphabetical order. Very short prefixes can miss common words.
 - SafeSearch does not check the words in web page URLs.
+
+See [Search quality and relevance evaluation](search-quality.md) for duplicate collapse, diversity and proximity configuration.

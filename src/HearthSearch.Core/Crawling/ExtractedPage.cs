@@ -27,7 +27,7 @@ public sealed record ExtractedPage(
     IReadOnlyList<Uri> Links,
     IReadOnlyList<ExtractedMedia> Media,
     string ContentHash,
-    ulong SimHash);
+    ulong SimHash, IReadOnlyDictionary<Uri, string>? Anchors = null);
 
 public interface IUrlNormalizer
 {

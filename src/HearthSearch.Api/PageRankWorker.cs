@@ -25,7 +25,7 @@ public sealed class PageRankWorker(
             options.PageRankDampingFactor,
             options.PageRankMaxIterations,
             options.PageRankConvergenceTolerance,
-            cancellationToken);
+            cancellationToken, options.PageRankInternalLinkWeight, options.PageRankDistinctReferringHosts);
 
         var publication = await storage.PublishGenerationAsync(
             scores,

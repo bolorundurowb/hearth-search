@@ -75,13 +75,27 @@ internal sealed partial class CrawlFrontierStorage
                 ("$data", details), ("$now", now), ("$id", id));
             Change(connection, "UPDATE crawl_activity SET first_document = $id WHERE job_id = $job AND first_document IS NULL",
                 ("$id", id), ("$job", lease.JobId));
+            var affected = new HashSet<string>(StringComparer.Ordinal);
+            Read(connection, "SELECT destination_url FROM links WHERE source_document_id = $id AND anchor_text IS NOT NULL",
+                row => affected.Add(row.GetString(0)), ("$id", id));
             Change(connection, "DELETE FROM links WHERE source_document_id = $id", ("$id", id));
             Change(connection, "DELETE FROM media WHERE document_id = $id", ("$id", id));
             foreach (var link in page.Links.Where(IsSupported).Distinct())
             {
                 token.ThrowIfCancellationRequested();
-                Change(connection, "INSERT INTO links(source_document_id, destination_url) VALUES ($id, $url)",
-                    ("$id", id), ("$url", link.AbsoluteUri));
+                Change(connection, "INSERT INTO links(source_document_id, destination_url, anchor_text) VALUES ($id, $url, $anchor)",
+                    ("$id", id), ("$url", link.AbsoluteUri), ("$anchor", page.Anchors?.GetValueOrDefault(link) ?? ""));
+                if (page.Anchors?.ContainsKey(link) == true) affected.Add(link.AbsoluteUri);
+            }
+            foreach (string destination in affected)
+            {
+                token.ThrowIfCancellationRequested();
+                Change(connection, "UPDATE documents SET version = version + 1 WHERE canonical_url = $url AND id <> $id",
+                    ("$url", destination), ("$id", id));
+                Change(connection, """
+                    INSERT INTO index_changes(document_id, document_version, operation)
+                    SELECT id, version, 'upsert' FROM documents WHERE canonical_url = $url AND id <> $id
+                    """, ("$url", destination), ("$id", id));
             }
             foreach (var item in page.Media.DistinctBy(item => (item.Kind, item.Url)))
             {

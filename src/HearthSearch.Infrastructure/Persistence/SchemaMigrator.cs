@@ -18,7 +18,8 @@ public static class SchemaMigrator
             created INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0
         )
         """],
-        CrawlActivitySchema.Statements
+        CrawlActivitySchema.Statements,
+        ["ALTER TABLE links ADD COLUMN anchor_text TEXT"]
     ];
 
     public static void Migrate(string path, CancellationToken cancellationToken = default)

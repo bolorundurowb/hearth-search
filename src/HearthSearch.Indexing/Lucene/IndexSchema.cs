@@ -63,6 +63,12 @@ public static class IndexSchema
             new NumericDocValuesField(UpdatedAt, source.UpdatedAt)
         };
 
+        if (!string.IsNullOrEmpty(source.ContentHash) && source.Body.Length > 0)
+            document.Add(new StoredField(IndexFields.ContentHash, source.ContentHash));
+        if (source.SimHash is ulong fingerprint && source.Body.Length >= 200)
+            document.Add(new StoredField(IndexFields.SimHash, unchecked((long)fingerprint)));
+        foreach (string anchor in source.IncomingAnchors ?? [])
+            document.Add(new TextField(IndexFields.IncomingAnchor, anchor, Field.Store.YES));
         if (source.FaviconUrl is not null)
             document.Add(new StoredField(Favicon, source.FaviconUrl));
 
@@ -91,7 +97,9 @@ public static class IndexSchema
         document.GetField(UpdatedAt).GetInt64Value()!.Value,
         document.GetField(Authority).GetDoubleValue()!.Value,
         document.GetValues(MediaMetadata).Select(value => JsonSerializer.Deserialize<IndexedMedia>(value)!).ToArray(),
-        document.Get(Favicon));
+        document.Get(Favicon), document.Get(IndexFields.ContentHash),
+        document.GetField(IndexFields.SimHash)?.GetInt64Value() is long fingerprint ? unchecked((ulong)fingerprint) : null,
+        document.GetValues(IndexFields.IncomingAnchor));
 
     private sealed class FieldAnalyzer() : AnalyzerWrapper(PER_FIELD_REUSE_STRATEGY)
     {

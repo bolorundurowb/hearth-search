@@ -6,12 +6,14 @@ using Lucene.Net.Search;
 
 namespace HearthSearch.Search;
 
-internal sealed class SearchQueryBuilder(Analyzer analyzer, SafeSearchPolicy safeSearch)
+internal sealed class SearchQueryBuilder(Analyzer analyzer, SafeSearchPolicy safeSearch, float proximityBoost)
 {
     private const float TieBreaker = 0.1f;
 
     private static readonly (string Field, float Boost)[] PageFields =
         [(IndexFields.Title, 3f), (IndexFields.Headings, 2f), (IndexFields.Body, 1f)];
+
+    private static readonly (string Field, float Boost)[] WebFields = [.. PageFields, (IndexFields.IncomingAnchor, 0.5f)];
 
     private static readonly (string Field, float Boost)[] MediaFields =
         [(IndexFields.MediaText, 4f), .. PageFields];
@@ -19,8 +21,8 @@ internal sealed class SearchQueryBuilder(Analyzer analyzer, SafeSearchPolicy saf
     /// <summary>Returns null when the query contains nothing to search for.</summary>
     public Query? Build(ParsedQuery parsed, string? mediaKind, bool safe, string? language, SearchFilters? filters = null)
     {
-        var fields = mediaKind is null ? PageFields : MediaFields;
-        var query = new BooleanQuery();
+        var fields = mediaKind is null ? WebFields : MediaFields;
+        var query = new BooleanQuery(disableCoord: true);
         var words = new BooleanQuery();
         bool hasPositiveClause = false;
 
@@ -35,7 +37,7 @@ internal sealed class SearchQueryBuilder(Analyzer analyzer, SafeSearchPolicy saf
             if (clause.Excluded)
             {
                 // Media text is checked per item, so one excluded image does not hide the rest of its page.
-                foreach (var (field, _) in PageFields)
+                foreach (var (field, _) in fields.Where(f => f.Field != IndexFields.MediaText))
                     query.Add(FieldQuery(field, terms), Occur.MUST_NOT);
             }
             else if (clause.Kind == QueryClauseKind.Phrase)
@@ -57,6 +59,18 @@ internal sealed class SearchQueryBuilder(Analyzer analyzer, SafeSearchPolicy saf
             hasPositiveClause = true;
         }
 
+        if (mediaKind is null && proximityBoost > 0)
+        {
+            var terms = parsed.Clauses.Where(c => c.Kind == QueryClauseKind.Word && !c.Excluded)
+                .SelectMany(c => TextAnalysis.Terms(analyzer, c.Value)).Take(8).ToArray();
+            if (terms.Length >= 2)
+                foreach (var (field, _) in fields.Where(f => f.Field != IndexFields.MediaText))
+                {
+                    var nearby = new PhraseQuery { Slop = 4, Boost = proximityBoost };
+                    foreach (string term in terms) nearby.Add(new Term(field, term));
+                    query.Add(nearby, Occur.SHOULD);
+                }
+        }
         hasPositiveClause |= AddFilter(query, parsed, QueryClauseKind.Site, HostQuery);
         if (mediaKind is null)
         {

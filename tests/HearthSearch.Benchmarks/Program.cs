@@ -10,6 +10,12 @@ if (args.SequenceEqual(new[] { "--index" }))
     return;
 }
 
+if (args is ["--quality"])
+{
+    await QualityBenchmark.RunAsync();
+    return;
+}
+
 if (args is ["--search"])
 {
     await SearchBenchmark.RunAsync();

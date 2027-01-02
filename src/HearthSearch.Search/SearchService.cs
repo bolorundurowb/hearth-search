@@ -17,6 +17,8 @@ public sealed class SearchService : ISearchService
     internal static readonly Sort StableOrder = new(
         SortField.FIELD_SCORE, new SortField(IndexFields.Id, SortFieldType.STRING));
 
+    private static readonly HashSet<string> HostFields = [IndexFields.Host];
+
     private static readonly HashSet<string> WebFields =
         [IndexFields.Title, IndexFields.Url, IndexFields.Body, IndexFields.Favicon];
 
@@ -43,7 +45,7 @@ public sealed class SearchService : ISearchService
         this.options = options;
         analyzer = source.Analyzer;
         var safeSearch = new SafeSearchPolicy(analyzer, options);
-        queryBuilder = new SearchQueryBuilder(analyzer, safeSearch);
+        queryBuilder = new SearchQueryBuilder(analyzer, safeSearch, options.ProximityBoost);
         snippets = new SnippetGenerator(analyzer);
         spelling = new SpellingSuggester(analyzer, safeSearch);
         autocomplete = new AutocompleteProvider(analyzer, safeSearch);
@@ -139,6 +141,39 @@ public sealed class SearchService : ISearchService
         }
 
         var ranked = reranker.Rerank(searcher, matches.ScoreDocs, cancellationToken);
+        if (options.NearDuplicateDistance >= 0)
+        {
+            var hashes = new HashSet<string>(StringComparer.Ordinal);
+            var fingerprints = new List<ulong>();
+            var fields = new HashSet<string> { IndexFields.ContentHash, IndexFields.SimHash };
+            ranked = ranked.Where(candidate =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var doc = searcher.Doc(candidate.DocId, fields);
+                string? hash = doc.Get(IndexFields.ContentHash);
+                ulong? fingerprint = doc.GetField(IndexFields.SimHash)?.GetInt64Value() is long value ? unchecked((ulong)value) : null;
+                if (hash is not null && hashes.Contains(hash) ||
+                    fingerprint is ulong bits && fingerprints.Any(existing =>
+                        System.Numerics.BitOperations.PopCount(existing ^ bits) <= options.NearDuplicateDistance))
+                    return false;
+                if (hash is not null) hashes.Add(hash);
+                if (fingerprint is ulong retained) fingerprints.Add(retained);
+                return true;
+            }).ToArray();
+        }
+        if (options.DomainResultLimit > 0 && request.Filters?.Domain is null &&
+            !parsed.Clauses.Any(c => c.Kind == QueryClauseKind.Site && !c.Excluded))
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            ranked = ranked.OrderBy(candidate =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string host = searcher.Doc(candidate.DocId, HostFields).Get(IndexFields.Host);
+                int count = counts.GetValueOrDefault(host);
+                counts[host] = count + 1;
+                return count >= options.DomainResultLimit;
+            }).ToArray();
+        }
         var terms = parsed.TextClauses(excluded: false)
             .SelectMany(clause => TextAnalysis.Terms(analyzer, clause.Value))
             .ToHashSet(StringComparer.Ordinal);
@@ -153,7 +188,7 @@ public sealed class SearchService : ISearchService
                 candidate.Score, LocalSource));
         }
 
-        return Response(hits, Math.Min(matches.TotalHits, options.CandidateCount), capped);
+        return Response(hits, ranked.Count, capped);
 
         SearchResponse Response(IReadOnlyList<SearchHit> results, int total, bool totalIsCapped) => new(
             request.Query, request.Type, request.Page, mediaKind is null ? options.PageSize : results.Count,

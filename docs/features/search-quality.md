@@ -1,0 +1,42 @@
+# Search quality
+
+Issues 71–76 introduce relevance evaluation, duplicate suppression, host diversity, proximity scoring, incoming anchor retrieval and experimental host-aware authority.
+
+## Configuration and behaviour
+
+- Search:NearDuplicateDistance defaults to 3. Set -1 to disable duplicate suppression. The highest ranked eligible page represents its exact content hash or matching 64-bit SimHash. SimHash is used for bodies of at least 200 characters. Existing index entries without fingerprints remain searchable until rebuilt or updated.
+- Search:DomainResultLimit defaults to 3. Excess results from each exact host are deferred until the other hosts have contributed, before pagination. Subdomains count separately. Explicit site and domain filters disable this adjustment. Zero disables diversity.
+- Search:ProximityBoost defaults to 0.15. The optional positional phrase has slop 4 and at most eight positive unquoted terms. Set zero to disable.
+- Migration 6 adds anchor text to links. Each extracted label is limited to 200 characters. The outbox reads up to 32 referring hosts with one label per host and removes identical labels. A changed source queues affected destinations in the same crawl transaction. Previously crawled pages gain anchor labels on recrawl. Existing index entries gain derived fields on rebuild or update.
+- Indexing:PageRankInternalLinkWeight defaults to 1 and Indexing:PageRankDistinctReferringHosts defaults to false. The options adjust outgoing edge weights by matching hosts and the count of edges from each referring host to a destination. Production defaults retain the established PageRank calculation.
+
+No dependencies were added.
+
+## Relevance evaluation
+
+Run from the repository root after a Release build.
+
+```sh
+dotnet run --project tests/HearthSearch.Benchmarks -c Release --no-build --no-restore -- --quality
+```
+
+The versioned corpus contains seven real project documentation pages and six graded queries under tests/HearthSearch.Benchmarks/corpus. It uses the project licence. The small corpus is an initial baseline, with separate tuning and held-out queries. The common timestamp and zero authority values mean it cannot establish the benefit of freshness or authority on changing web content. Compare against BM25 and review any regression in held-out NDCG or recall, or any increased zero-result rate.
+
+Results on 2 January 2027, Windows x64, .NET 10.
+
+| Split and query group | BM25 NDCG@10 | Reranker NDCG@10 | Quality NDCG@10 | Recall@10 (all) | Quality p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tuning navigation | 1.000 | 1.000 | 1.000 | 1.000 | 5.278 ms |
+| Held-out navigation | 1.000 | 1.000 | 1.000 | 1.000 | 3.569 ms |
+| Tuning evergreen | 0.787 | 0.787 | 0.787 | 0.500 | 2.593 ms |
+| Held-out evergreen | 1.000 | 1.000 | 1.000 | 1.000 | 7.869 ms |
+| Tuning time-sensitive | 1.000 | 1.000 | 1.000 | 1.000 | 2.030 ms |
+| Held-out time-sensitive | 0.974 | 0.974 | 0.974 | 1.000 | 5.862 ms |
+
+All groups returned results. The corpus index occupied 66,840 bytes and took 303.8 ms to build. The multi-host graph menu score decreased from 0.685 to 0.417 with internal weight 0.25, while the independent resource retained 1.000. Distinct referring hosts alone did not affect this graph. Timings for the tiny graph ranged from 0.012 to 2.426 ms and include startup effects.
+
+The full solution suite passed 175 tests. The licence audit verified 48 locked package versions.
+
+## Remaining evaluation
+
+The initial corpus is too small to establish general web relevance or false merge rates. Larger independent multi-domain content, independently dated pages, crawl/replay stress cases, and paired latency and indexing throughput measurements are needed before treating the milestone acceptance criteria as complete. Domain diversity uses exact hosts because no public suffix data is bundled. The current benchmark is a starting point for continuing evaluation.

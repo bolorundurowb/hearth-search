@@ -32,6 +32,8 @@ public sealed class IndexingOptions : IValidatableOptions
     /// <summary>
     /// Damping factor used for PageRank computation.
     /// </summary>
+    public double PageRankInternalLinkWeight { get; set; } = 1;
+    public bool PageRankDistinctReferringHosts { get; set; }
     public double PageRankDampingFactor { get; set; } = 0.85;
 
     /// <summary>
@@ -51,6 +53,8 @@ public sealed class IndexingOptions : IValidatableOptions
 
     public IEnumerable<string> Validate()
     {
+        if (!double.IsFinite(PageRankInternalLinkWeight) || PageRankInternalLinkWeight is <= 0 or > 1)
+            yield return "PageRankInternalLinkWeight must be in (0, 1].";
         if (string.IsNullOrWhiteSpace(Path))
         {
             yield return "Indexing:Path must not be empty.";

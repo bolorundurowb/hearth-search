@@ -12,7 +12,7 @@ public static class PageRankCalculator
         double dampingFactor = 0.85,
         int maxIterations = 50,
         double convergenceTolerance = 1e-6,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, double internalLinkWeight = 1, bool distinctReferringHosts = false)
     {
         ArgumentNullException.ThrowIfNull(graph);
         if (!double.IsFinite(dampingFactor) || dampingFactor is <= 0 or >= 1)
@@ -22,7 +22,11 @@ public static class PageRankCalculator
         if (!double.IsFinite(convergenceTolerance) || convergenceTolerance <= 0)
             throw new ArgumentOutOfRangeException(nameof(convergenceTolerance), "Convergence tolerance must be positive.");
 
+        if (!double.IsFinite(internalLinkWeight) || internalLinkWeight is <= 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(internalLinkWeight));
         int nodeCount = graph.DocumentIds.Count;
+        if (graph.Hosts is not null && graph.Hosts.Count != nodeCount)
+            throw new ArgumentException("Graph hosts must match document IDs.", nameof(graph));
         if (nodeCount == 0)
             return [];
 
@@ -57,6 +61,29 @@ public static class PageRankCalculator
             targets[cursor[edge.SourceIndex]++] = edge.DestinationIndex;
         }
 
+        var weights = new double[targets.Length];
+        var totals = new double[nodeCount];
+        var referringCounts = new Dictionary<(string, int), int>();
+        if (graph.Hosts is { } hosts && distinctReferringHosts)
+            for (int source = 0; source < nodeCount; source++)
+                for (int e = offsets[source]; e < offsets[source + 1]; e++)
+                {
+                    var key = (hosts[source], targets[e]);
+                    referringCounts[key] = referringCounts.GetValueOrDefault(key) + 1;
+                }
+        for (int source = 0; source < nodeCount; source++)
+            for (int e = offsets[source]; e < offsets[source + 1]; e++)
+            {
+                double weight = 1;
+                if (graph.Hosts is { } hostNames)
+                {
+                    if (hostNames[source] == hostNames[targets[e]]) weight *= internalLinkWeight;
+                    if (distinctReferringHosts) weight /= referringCounts[(hostNames[source], targets[e])];
+                }
+                weights[e] = weight;
+                totals[source] += weight;
+            }
+
         var rank = new double[nodeCount];
         var next = new double[nodeCount];
         double initial = 1.0 / nodeCount;
@@ -84,11 +111,11 @@ public static class PageRankCalculator
                 if (degree == 0)
                     continue;
 
-                double contribution = dampingFactor * rank[source] / degree;
+                double contribution = dampingFactor * rank[source] / totals[source];
                 int start = offsets[source];
                 int end = offsets[source + 1];
                 for (int e = start; e < end; e++)
-                    next[targets[e]] += contribution;
+                    next[targets[e]] += contribution * weights[e];
             }
 
             double delta = 0.0;
