@@ -1,6 +1,7 @@
 using HearthSearch.Core.Persistence;
 using HearthSearch.Infrastructure.Persistence;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -24,10 +25,10 @@ public sealed class DatabaseSchemaTests : IDisposable
 
         foreach (string table in new[] { "documents", "crawl_frontier", "crawl_jobs", "links",
             "crawl_activity", "crawl_failures", "media", "index_changes", "search_authority", "result_reports", "query_events", "schema_migrations" })
-            Assert.Contains(table, names);
+            Ensure.Must(names).Contain(table);
         reader.Close();
         command.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(6L, Convert.ToInt64(command.ExecuteScalar()));
+        Ensure.Must(Convert.ToInt64(command.ExecuteScalar())).Be(6L);
     }
 
     [Fact]
@@ -62,13 +63,13 @@ public sealed class DatabaseSchemaTests : IDisposable
         using var upgraded = DatabaseConnection.Open(DatabasePath);
         using var query = upgraded.CreateCommand();
         query.CommandText = "SELECT accepted_urls FROM crawl_jobs WHERE id = 'job'";
-        Assert.Equal(0L, Convert.ToInt64(query.ExecuteScalar()));
+        Ensure.Must(Convert.ToInt64(query.ExecuteScalar())).Be(0L);
         query.CommandText = "INSERT INTO index_changes (document_id, document_version, operation) VALUES ('c', 1, 'upsert')";
         query.ExecuteNonQuery();
         query.CommandText = "SELECT group_concat(id || document_id || document_version || operation || COALESCE(processed_at, '-'), ' ') FROM index_changes";
-        Assert.Equal("3a1upsert100 7b2delete- 8c1upsert-", query.ExecuteScalar());
+        Ensure.Must(query.ExecuteScalar()).Be("3a1upsert100 7b2delete- 8c1upsert-");
         query.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Assert.Equal(6L, Convert.ToInt64(query.ExecuteScalar()));
+        Ensure.Must(Convert.ToInt64(query.ExecuteScalar())).Be(6L);
     }
 
     [Fact]
@@ -78,18 +79,18 @@ public sealed class DatabaseSchemaTests : IDisposable
         SchemaMigrator.Migrate(DatabasePath, token);
         var options = new HearthSearch.Core.Configuration.DatabaseOptions { Path = DatabasePath };
         await using (var first = new ReportStore(options, TimeProvider.System))
-            Assert.True(await first.SubmitAsync("https://example.org/", "broken", "Can't load", token));
+            Ensure.Must(await first.SubmitAsync("https://example.org/", "broken", "Can't load", token)).BeTrue();
 
         await using var store = new ReportStore(options, TimeProvider.System);
-        var report = Assert.Single(await store.ListAsync(token));
-        Assert.Equal("Can't load", report.Comment);
+        var report = (await store.ListAsync(token)).RequireSingle();
+        Ensure.Must(report.Comment).Be("Can't load");
         await store.ModerateAsync(report.Id, false, token);
-        Assert.True(Assert.Single(await store.ListAsync(token)).Resolved);
+        Ensure.Must((await store.ListAsync(token)).RequireSingle().Resolved).BeTrue();
         await store.ModerateAsync(report.Id, true, token);
-        Assert.Empty(await store.ListAsync(token));
+        Ensure.Must(await store.ListAsync(token)).BeEmpty();
         await store.SubmitAsync("https://example.org/", "unsafe", "", token);
         await using var future = new ReportStore(options, new FutureClock());
-        Assert.Empty(await future.ListAsync(token));
+        Ensure.Must(await future.ListAsync(token)).BeEmpty();
     }
 
     private sealed class FutureClock : TimeProvider
@@ -108,7 +109,7 @@ public sealed class DatabaseSchemaTests : IDisposable
             command.ExecuteNonQuery();
         }
 
-        Assert.Throws<InvalidOperationException>(() => SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken));
+        Ensure.Throws<InvalidOperationException>(() => SchemaMigrator.Migrate(DatabasePath, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -118,18 +119,18 @@ public sealed class DatabaseSchemaTests : IDisposable
         var storage = new DocumentStorage(DatabasePath);
         var document = new StoredDocument("doc", "https://example.org/'", "example.org",
             "Title", "'); DROP TABLE documents; --", "hash", 1, 100, 100);
-        Assert.True(storage.Upsert(document, TestContext.Current.CancellationToken));
-        Assert.False(storage.Upsert(document, TestContext.Current.CancellationToken));
+        Ensure.Must(storage.Upsert(document, TestContext.Current.CancellationToken)).BeTrue();
+        Ensure.Must(storage.Upsert(document, TestContext.Current.CancellationToken)).BeFalse();
         var updated = document with { Version = 2, Body = "updated" };
-        Assert.True(storage.Upsert(updated, TestContext.Current.CancellationToken));
-        Assert.False(storage.Upsert(document, TestContext.Current.CancellationToken));
-        Assert.Equal(updated, storage.FindByUrl(document.CanonicalUrl, TestContext.Current.CancellationToken));
-        Assert.Null(storage.FindByUrl("' OR 1=1 --", TestContext.Current.CancellationToken));
+        Ensure.Must(storage.Upsert(updated, TestContext.Current.CancellationToken)).BeTrue();
+        Ensure.Must(storage.Upsert(document, TestContext.Current.CancellationToken)).BeFalse();
+        Ensure.Must(storage.FindByUrl(document.CanonicalUrl, TestContext.Current.CancellationToken)).Be(updated);
+        Ensure.Must((object?)(storage.FindByUrl("' OR 1=1 --", TestContext.Current.CancellationToken))).BeNull();
 
         using var connection = DatabaseConnection.Open(DatabasePath);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM index_changes";
-        Assert.Equal(2L, Convert.ToInt64(command.ExecuteScalar()));
+        Ensure.Must(Convert.ToInt64(command.ExecuteScalar())).Be(2L);
     }
 
     public void Dispose() => Directory.Delete(directory, recursive: true);

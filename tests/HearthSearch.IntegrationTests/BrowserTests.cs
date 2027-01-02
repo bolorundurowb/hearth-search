@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -27,23 +28,22 @@ public sealed class BrowserTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
         await app.StartAsync(token);
-        var address = Assert.Single(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses);
+        var address = (app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses).RequireSingle();
         using var client = new HttpClient { BaseAddress = new Uri(address + "/api/") };
         foreach (var type in new[] { "web", "images", "videos" })
-            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("search?q=test&type=" + type, token)).StatusCode);
+            Ensure.Must((await client.GetAsync("search?q=test&type=" + type, token)).StatusCode).Be(HttpStatusCode.OK);
         foreach (var parameter in new[] { "page=0", "page=101", "type=bad", "mode=unknown", "type=videos&page=2" })
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("search?q=test&" + parameter, token)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("search?q=test&mode=live", token)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("autocomplete?q=te", token)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("click", new { rank = 1 }, token)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("crawl/unknown", token)).StatusCode);
+            Ensure.Must((await client.GetAsync("search?q=test&" + parameter, token)).StatusCode).Be(HttpStatusCode.BadRequest);
+        Ensure.Must((await client.GetAsync("search?q=test&mode=live", token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        Ensure.Must((await client.GetAsync("autocomplete?q=te", token)).StatusCode).Be(HttpStatusCode.OK);
+        Ensure.Must((await client.PostAsJsonAsync("click", new { rank = 1 }, token)).StatusCode).Be(HttpStatusCode.NotFound);
+        Ensure.Must((await client.GetAsync("crawl/unknown", token)).StatusCode).Be(HttpStatusCode.Unauthorized);
         var refresh = new { action = "refresh" };
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("index", refresh, token)).StatusCode);
+        Ensure.Must((await client.PostAsJsonAsync("index", refresh, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
         client.DefaultRequestHeaders.Authorization = new("Bearer", key);
-        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("index", refresh, token)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,
-            (await client.PostAsJsonAsync("crawl", new { seed = "http://127.0.0.1/" }, token)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("crawl/unknown", token)).StatusCode);
+        Ensure.Must((await client.PostAsJsonAsync("index", refresh, token)).StatusCode).Be(HttpStatusCode.Accepted);
+        Ensure.Must((await client.PostAsJsonAsync("crawl", new { seed = "http://127.0.0.1/" }, token)).StatusCode).Be(HttpStatusCode.BadRequest);
+        Ensure.Must((await client.GetAsync("crawl/unknown", token)).StatusCode).Be(HttpStatusCode.NotFound);
         await app.StopAsync(token);
     }
 
@@ -58,16 +58,16 @@ public sealed class BrowserTests
         var router = new SearchRouter(new Local(), provider, new UrlNormalizer());
         var request = new SearchRequest("red oven", type, PrivacyScope: "private-id");
         var (result, fallback) = await router.RouteAsync(request, SearchMode.Live, "Google", CancellationToken.None);
-        Assert.False(fallback);
-        Assert.Contains("engines=" + expected + "&", handler.Form);
-        Assert.DoesNotContain("categories=", handler.Form);
-        Assert.DoesNotContain("private-id", handler.Form);
-        Assert.Contains("safesearch=2", handler.Form);
-        var hit = Assert.Single(result.Results);
-        Assert.Equal("Google", hit.Source);
-        if (type == SearchType.Web) Assert.DoesNotContain("<", Assert.IsType<WebHit>(hit).Snippet);
-        if (type == SearchType.Images) Assert.Equal("https://example.org/a.jpg", Assert.IsType<ImageHit>(hit).Src);
-        if (type == SearchType.Videos) Assert.IsType<VideoHit>(hit);
+        Ensure.Must(fallback).BeFalse();
+        Ensure.Must(handler.Form).Contain("engines=" + expected + "&");
+        Ensure.Must(handler.Form).NotContain("categories=");
+        Ensure.Must(handler.Form).NotContain("private-id");
+        Ensure.Must(handler.Form).Contain("safesearch=2");
+        var hit = (result.Results).RequireSingle();
+        Ensure.Must(hit.Source).Be("Google");
+        if (type == SearchType.Web) Ensure.Must((hit).RequireType<WebHit>().Snippet).NotContain("<");
+        if (type == SearchType.Images) Ensure.Must((hit).RequireType<ImageHit>().Src).Be("https://example.org/a.jpg");
+        if (type == SearchType.Videos) (hit).RequireType<VideoHit>();
     }
 
     [Fact]
@@ -76,8 +76,8 @@ public sealed class BrowserTests
         var handler = new Gateway { DuckDuckGo = true };
         using var provider = Create(handler);
         var result = await provider.WebAsync("DuckDuckGo", new("bread"), CancellationToken.None);
-        Assert.Contains("engines=duckduckgo&", handler.Form);
-        Assert.Equal("DuckDuckGo", Assert.Single(result!.Results).Source);
+        Ensure.Must(handler.Form).Contain("engines=duckduckgo&");
+        Ensure.Must((result!.Results).RequireSingle().Source).Be("DuckDuckGo");
     }
 
     [Fact]
@@ -88,15 +88,15 @@ public sealed class BrowserTests
         var router = new SearchRouter(new Local(), provider, new UrlNormalizer());
         var request = new SearchRequest("oven");
         var (local, _) = await router.RouteAsync(request, SearchMode.Local, "Google", CancellationToken.None);
-        Assert.Equal(0, handler.Requests);
+        Ensure.Must(handler.Requests).Be(0);
         var (blended, fallback) = await router.RouteAsync(request, SearchMode.Blended, "Google", CancellationToken.None);
-        Assert.False(fallback);
-        Assert.Equal("local", Assert.Single(blended.Results).Source);
-        Assert.Equal(2d / 61, blended.Results[0].Score);
-        Assert.Equal(5, local.Results[0].Score);
-        Assert.Null(await provider.WebAsync("DuckDuckGo", request, CancellationToken.None));
-        Assert.Null(await provider.WebAsync("Google", new("!bing example"), CancellationToken.None));
-        Assert.Equal(2, handler.Requests);
+        Ensure.Must(fallback).BeFalse();
+        Ensure.Must((blended.Results).RequireSingle().Source).Be("local");
+        Ensure.Must(blended.Results[0].Score).Be(2d / 61);
+        Ensure.Must(local.Results[0].Score).Be(5);
+        Ensure.Must((object?)(await provider.WebAsync("DuckDuckGo", request, CancellationToken.None))).BeNull();
+        Ensure.Must((object?)(await provider.WebAsync("Google", new("!bing example"), CancellationToken.None))).BeNull();
+        Ensure.Must(handler.Requests).Be(2);
     }
 
     [Fact]
@@ -108,11 +108,11 @@ public sealed class BrowserTests
         for (int i = 0; i < 5; i++)
         {
             var (result, fallback) = await router.RouteAsync(new("oven"), SearchMode.Live, "Google", CancellationToken.None);
-            Assert.True(fallback);
-            Assert.Equal("local", Assert.Single(result.Results).Source);
+            Ensure.Must(fallback).BeTrue();
+            Ensure.Must((result.Results).RequireSingle().Source).Be("local");
         }
-        Assert.Equal(4, handler.Requests);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+        Ensure.Must(handler.Requests).Be(4);
+        await Ensure.ThrowsAsync<OperationCanceledException>(() =>
             provider.WebAsync("Google", new("oven"), new CancellationToken(true)));
     }
 
@@ -123,11 +123,11 @@ public sealed class BrowserTests
         // The second call must run while the first still holds the slot, even on a busy machine.
         using var provider = Create(handler, timeoutMs: 1000);
         var first = provider.WebAsync("Google", new("oven"), CancellationToken.None);
-        Assert.Null(await provider.WebAsync("Google", new("oven"), CancellationToken.None));
-        Assert.Null(await first);
+        Ensure.Must((object?)(await provider.WebAsync("Google", new("oven"), CancellationToken.None))).BeNull();
+        Ensure.Must((object?)(await first)).BeNull();
         handler.Stall = false;
-        Assert.NotNull(await provider.WebAsync("Google", new("oven"), CancellationToken.None));
-        Assert.Equal(3, handler.Requests);
+        Ensure.Must((object?)(await provider.WebAsync("Google", new("oven"), CancellationToken.None))).NotBeNull();
+        Ensure.Must(handler.Requests).Be(3);
     }
 
     private static SearxProvider Create(Gateway handler, int timeoutMs = 250) => new(new HttpClient(handler), new BrowserOptions

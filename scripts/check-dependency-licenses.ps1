@@ -5,7 +5,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $reviewed = Get-Content (Join-Path $PSScriptRoot 'dependency-licenses.json') -Raw | ConvertFrom-Json
 $approved = @{}
 foreach ($package in $reviewed) {
-    if ($package.license -notin @('MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause')) {
+    if ($package.license -notin @('MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause') -and -not ($package.id -eq 'OmniAssert' -and $package.license -eq 'GPL-3.0-only' -and $package.testOnly -eq $true)) {
         throw "Unsupported license for $($package.id) $($package.version): $($package.license)"
     }
     $key = "$($package.id)/$($package.version)"
@@ -32,6 +32,9 @@ foreach ($project in $projects) {
 
             $key = "$($entry.Key)/$($dependency.resolved)"
             $review = $approved[$key]
+            if ($review.testOnly -eq $true -and $project.Name -notin @('HearthSearch.UnitTests.csproj', 'HearthSearch.IntegrationTests.csproj')) {
+                throw "Test-only dependency found in $($project.Name): $key"
+            }
             if (-not $review -or $review.contentHash -cne $dependency.contentHash) {
                 throw "Dependency license review required: $key ($lockPath)"
             }

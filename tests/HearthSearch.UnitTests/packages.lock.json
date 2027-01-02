@@ -2,6 +2,12 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
+      "OmniAssert": {
+        "type": "Direct",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "2xTOtYo2NrdNA3aw8ZXXqqQta+BGTUp6AK9QgaMwScaIz38ssGpZ9XPEi2Z9trSkAqXaMhqoUf21/hz+tjSUDw=="
+      },
       "xunit.v3": {
         "type": "Direct",
         "requested": "[4.0.3, )",
@@ -185,13 +191,13 @@
         "type": "Project",
         "dependencies": {
           "AngleSharp": "[1.11.4, )",
-          "HearthSearch.Core": "[1.0.0, )"
+          "HearthSearch.Core": "[0.1.0, )"
         }
       },
       "hearthsearch.search": {
         "type": "Project",
         "dependencies": {
-          "HearthSearch.Core": "[1.0.0, )",
+          "HearthSearch.Core": "[0.1.0, )",
           "Lucene.Net": "[4.8.0-beta00018, 4.8.0-beta00018]"
         }
       }
