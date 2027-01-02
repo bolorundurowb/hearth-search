@@ -60,3 +60,7 @@ Keep pull requests focused on their stated scope. Explain any remaining limitati
 ## Licensing
 
 Original contributions are licensed under [AGPL-3.0-only](../LICENSE). Preserve third-party notices and verify licences and redistribution obligations in accordance with [repository instructions](../AGENTS.md).
+
+## Assertions
+
+Use OmniAssert 2.3.0 for .NET unit and integration test assertions. Use sequence equality for ordered collections. xUnit continues to provide test discovery and execution. OmniAssert is GPL-3.0-only and has no transitive NuGet dependencies. Its reviewed use is limited to the two test projects, which are excluded from release containers and application distribution. The licence audit enforces this scope and the exact package hash. Source and licence are available at https://github.com/bolorundurowb/OmniAssert/tree/v2.3.0.

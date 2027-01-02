@@ -6,6 +6,7 @@ using HearthSearch.Infrastructure.Persistence;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -26,18 +27,18 @@ public sealed class IndexWorkerTests
             await using var outbox = new IndexOutbox(database);
             await outbox.AcknowledgeAsync([.. (await outbox.ReadAsync(token)).Changes.Select(change => change.Sequence)], token);
             var last = await outbox.LastIdAsync(token);
-            var scanned = Assert.Single(await outbox.ScanAsync("", last, token));
+            var scanned = (await outbox.ScanAsync("", last, token)).RequireSingle();
             storage.Upsert(doc with { Version = 2, Title = "changed" }, token);
             storage.Upsert(doc with { Id = "a", CanonicalUrl = "https://a.test/" }, token);
-            Assert.Empty(await outbox.ScanAsync(scanned.Id, last, token));
+            Ensure.Must(await outbox.ScanAsync(scanned.Id, last, token)).BeEmpty();
             var through = await outbox.WatermarkAsync(token);
             storage.Upsert(doc with { Id = "c", CanonicalUrl = "https://c.test/" }, token);
-            var update = Assert.Single((await outbox.ReadAsync(token, 0, through)).Changes);
-            Assert.Equal("changed", update.Document!.Title);
-            var insert = Assert.Single((await outbox.ReadAsync(token, update.Sequence, through)).Changes);
-            Assert.Equal("a", insert.Id);
-            Assert.Empty((await outbox.ReadAsync(token, insert.Sequence, through)).Changes);
-            Assert.Equal("c", Assert.Single((await outbox.ReadAsync(token, through)).Changes).Id);
+            var update = ((await outbox.ReadAsync(token, 0, through)).Changes).RequireSingle();
+            Ensure.Must(update.Document!.Title).Be("changed");
+            var insert = ((await outbox.ReadAsync(token, update.Sequence, through)).Changes).RequireSingle();
+            Ensure.Must(insert.Id).Be("a");
+            Ensure.Must((await outbox.ReadAsync(token, insert.Sequence, through)).Changes).BeEmpty();
+            Ensure.Must(((await outbox.ReadAsync(token, through)).Changes).RequireSingle().Id).Be("c");
         }
         finally
         {
@@ -85,7 +86,7 @@ public sealed class IndexWorkerTests
             using (var worker = Worker(source))
             using (var release = new ManualResetEventSlim())
             {
-                var original = Assert.Single((await outbox.ReadAsync(token)).Changes).Document!;
+                var original = ((await outbox.ReadAsync(token)).Changes).RequireSingle().Document!;
                 source.Current.Upsert(original, token);
                 source.Current.Refresh(token);
                 var acquired = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -101,33 +102,33 @@ public sealed class IndexWorkerTests
                 {
                     while (source.Search((_, generation) => generation, token) == before)
                         await Task.Delay(10, token);
-                    Assert.Equal(2, source.Search((reader, _) => reader.IndexReader.NumDocs, token));
-                    Assert.Equal(5, (await outbox.ReadAsync(token)).Pending);
+                    Ensure.Must(source.Search((reader, _) => reader.IndexReader.NumDocs, token)).Be(2);
+                    Ensure.Must((await outbox.ReadAsync(token)).Pending).Be(5);
                 }
                 finally
                 {
                     release.Set();
                 }
-                Assert.Equal(1, await held);
+                Ensure.Must(await held).Be(1);
                 while (worker.Status.Checkpoint != 5)
                     await Task.Delay(20, token);
                 await worker.StopAsync(token);
-                Assert.Equal(2, worker.Status.Stale);
-                Assert.Equal(2, worker.Status.Scanned);
+                Ensure.Must(worker.Status.Stale).Be(2);
+                Ensure.Must(worker.Status.Scanned).Be(2);
                 name = source.Name;
                 using var cancelled = new CancellationTokenSource();
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.ReplaceAsync(_ =>
+                await Ensure.ThrowsAsync<OperationCanceledException>(() => source.ReplaceAsync(_ =>
                 {
                     cancelled.Cancel();
                     return Task.CompletedTask;
                 }, cancelled.Token));
-                Assert.Equal(name, source.Name);
+                Ensure.Must(source.Name).Be(name);
             }
 
             using (var reopened = new LuceneSearcherSource(options))
             {
-                Assert.Equal(name, reopened.Name);
-                Assert.Equal(2, reopened.Current.Search(reader => reader.IndexReader.NumDocs, token));
+                Ensure.Must(reopened.Name).Be(name);
+                Ensure.Must(reopened.Current.Search(reader => reader.IndexReader.NumDocs, token)).Be(2);
             }
             Directory.Move(Path.Combine(options.Path, name), options.Path + "-lost");
             using var recovered = new LuceneSearcherSource(options);
@@ -136,9 +137,9 @@ public sealed class IndexWorkerTests
             while (recovery.Status.Checkpoint != 5)
                 await Task.Delay(20, token);
             await recovery.StopAsync(token);
-            Assert.NotEqual(name, recovered.Name);
-            Assert.Equal(2, recovered.Current.Search(reader => reader.IndexReader.NumDocs, token));
-            Assert.Equal(0, recovery.Status.Pending);
+            Ensure.Must(!Equals(name, recovered.Name)).BeTrue();
+            Ensure.Must(recovered.Current.Search(reader => reader.IndexReader.NumDocs, token)).Be(2);
+            Ensure.Must(recovery.Status.Pending).Be(0);
         }
         finally
         {
@@ -186,14 +187,14 @@ public sealed class IndexWorkerTests
             await Searchable(2);
             Store("c");
             await Searchable(3);
-            Assert.Equal(2, (await outbox.ReadAsync(token)).Pending);
+            Ensure.Must((await outbox.ReadAsync(token)).Pending).Be(2);
 
             Store("d");
             while (worker.Status.Checkpoint != 4)
                 await Task.Delay(20, token);
-            Assert.Equal(0, (await outbox.ReadAsync(token)).Pending);
+            Ensure.Must((await outbox.ReadAsync(token)).Pending).Be(0);
             await worker.StopAsync(token);
-            Assert.Equal(0, worker.Status.Failures);
+            Ensure.Must(worker.Status.Failures).Be(0);
         }
         finally
         {
@@ -214,7 +215,7 @@ public sealed class IndexWorkerTests
             var name = File.ReadAllText(Path.Combine(path, "CURRENT"));
             using var writer = new LuceneIndex(new IndexingOptions { Path = Path.Combine(path, name) });
             await using var pending = new IndexOutbox(new DatabaseOptions { Path = Path.Combine(root, "test.db") });
-            writer.Upsert(Assert.Single((await pending.ReadAsync(token)).Changes).Document!, token);
+            writer.Upsert(((await pending.ReadAsync(token)).Changes).RequireSingle().Document!, token);
             writer.Commit(token);
             Environment.Exit(42);
         }
@@ -249,23 +250,23 @@ public sealed class IndexWorkerTests
             };
             using var child = System.Diagnostics.Process.Start(start)!;
             await child.WaitForExitAsync(token);
-            Assert.Equal(42, child.ExitCode);
+            Ensure.Must(child.ExitCode).Be(42);
             using var connection = DatabaseConnection.Open(database.Path);
             using var command = connection.CreateCommand();
             command.CommandText = "INSERT INTO index_changes(document_id,document_version,operation) VALUES ('one',2,'delete')";
             command.ExecuteNonQuery();
             using var source = new LuceneSearcherSource(options);
-            Assert.Equal(1, source.Current.Search(reader => reader.IndexReader.NumDocs, token));
+            Ensure.Must(source.Current.Search(reader => reader.IndexReader.NumDocs, token)).Be(1);
             using var worker = new IndexWorker(outbox, source, Options.Create(options), TimeProvider.System,
                 NullLogger<IndexWorker>.Instance);
             await worker.StartAsync(token);
             while (worker.Status.Pending != 2)
                 await Task.Delay(20, token);
             await worker.StopAsync(token);
-            Assert.Equal(generation, source.Name);
-            Assert.Equal(1, worker.Status.Stale);
-            Assert.Equal(1, source.Current.Search(searcher => searcher.IndexReader.NumDocs, token));
-            Assert.Empty((await outbox.ReadAsync(token)).Changes);
+            Ensure.Must(source.Name).Be(generation);
+            Ensure.Must(worker.Status.Stale).Be(1);
+            Ensure.Must(source.Current.Search(searcher => searcher.IndexReader.NumDocs, token)).Be(1);
+            Ensure.Must((await outbox.ReadAsync(token)).Changes).BeEmpty();
             command.CommandText = "INSERT INTO index_changes(document_id,document_version,operation) VALUES ('one',4,'delete')";
             command.ExecuteNonQuery();
             using var deletion = new IndexWorker(outbox, source, Options.Create(options), TimeProvider.System,
@@ -273,9 +274,9 @@ public sealed class IndexWorkerTests
             await deletion.StartAsync(token);
             while (source.Current.Search(searcher => searcher.IndexReader.NumDocs, token) != 0)
                 await Task.Delay(20, token);
-            Assert.Equal(1, (await outbox.ReadAsync(token)).Pending);
+            Ensure.Must((await outbox.ReadAsync(token)).Pending).Be(1);
             await deletion.StopAsync(token);
-            Assert.Equal(3, deletion.Status.Checkpoint);
+            Ensure.Must(deletion.Status.Checkpoint).Be(3);
         }
         finally
         {

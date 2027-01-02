@@ -5,6 +5,7 @@ using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Crawling;
 using HearthSearch.Crawling;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.UnitTests;
 
@@ -28,7 +29,7 @@ public sealed class CrawlFetchingTests
 
         var result = await validator.ValidateAsync(new Uri(rawUrl), Token);
 
-        Assert.False(result.IsAllowed);
+        Ensure.Must(result.IsAllowed).BeFalse();
     }
 
     [Fact]
@@ -40,8 +41,8 @@ public sealed class CrawlFetchingTests
         var allowed = await validator.ValidateAsync(new Uri("http://intranet.local/docs"), Token);
         var blocked = await validator.ValidateAsync(new Uri("http://other.local/docs"), Token);
 
-        Assert.True(allowed.IsAllowed);
-        Assert.False(blocked.IsAllowed);
+        Ensure.Must(allowed.IsAllowed).BeTrue();
+        Ensure.Must(blocked.IsAllowed).BeFalse();
     }
 
     [Fact]
@@ -61,13 +62,13 @@ public sealed class CrawlFetchingTests
 
         var rules = RobotsRules.Parse(robots, "HearthSearchBot/1.0 (+https://example.org)");
 
-        Assert.Equal(TimeSpan.FromSeconds(1.5), rules.CrawlDelay);
-        Assert.True(rules.Evaluate(new Uri("https://example.org/private/page")).IsAllowed);
-        Assert.False(rules.Evaluate(new Uri("https://example.org/admin/secret")).IsAllowed);
-        Assert.True(rules.Evaluate(new Uri("https://example.org/admin/public")).IsAllowed);
-        Assert.False(rules.Evaluate(new Uri("https://example.org/admin/public/extra")).IsAllowed);
-        Assert.False(rules.Evaluate(new Uri("https://example.org/docs/manual.pdf")).IsAllowed);
-        Assert.True(rules.Evaluate(new Uri("https://example.org/docs/manual.html")).IsAllowed);
+        Ensure.Must(rules.CrawlDelay).Be(TimeSpan.FromSeconds(1.5));
+        Ensure.Must(rules.Evaluate(new Uri("https://example.org/private/page")).IsAllowed).BeTrue();
+        Ensure.Must(rules.Evaluate(new Uri("https://example.org/admin/secret")).IsAllowed).BeFalse();
+        Ensure.Must(rules.Evaluate(new Uri("https://example.org/admin/public")).IsAllowed).BeTrue();
+        Ensure.Must(rules.Evaluate(new Uri("https://example.org/admin/public/extra")).IsAllowed).BeFalse();
+        Ensure.Must(rules.Evaluate(new Uri("https://example.org/docs/manual.pdf")).IsAllowed).BeFalse();
+        Ensure.Must(rules.Evaluate(new Uri("https://example.org/docs/manual.html")).IsAllowed).BeTrue();
     }
 
     [Fact]
@@ -95,10 +96,10 @@ public sealed class CrawlFetchingTests
             new FetchRequest(new Uri("https://example.org/page"), ETag: "\"v1\"", IfModifiedSince: since),
             Token);
 
-        Assert.Equal(FetchOutcome.NotModified, result.Outcome);
-        Assert.Equal(304, result.StatusCode);
-        Assert.Equal("\"v1\"", seenEtag);
-        Assert.Equal(since, seenModifiedSince);
+        Ensure.Must(result.Outcome).Be(FetchOutcome.NotModified);
+        Ensure.Must(result.StatusCode).Be(304);
+        Ensure.Must(seenEtag).Be("\"v1\"");
+        Ensure.Must(seenModifiedSince).Be(since);
     }
 
     [Fact]
@@ -136,8 +137,8 @@ public sealed class CrawlFetchingTests
         var privateRedirect = await fetcher.Fetcher.FetchAsync(
             new FetchRequest(new Uri("https://example.org/to-private")), Token);
 
-        Assert.Equal(FetchOutcome.BlockedByPolicy, external.Outcome);
-        Assert.Equal(FetchOutcome.BlockedByPolicy, privateRedirect.Outcome);
+        Ensure.Must(external.Outcome).Be(FetchOutcome.BlockedByPolicy);
+        Ensure.Must(privateRedirect.Outcome).Be(FetchOutcome.BlockedByPolicy);
     }
 
     [Fact]
@@ -179,8 +180,8 @@ public sealed class CrawlFetchingTests
         var loop = await fetcher.Fetcher.FetchAsync(new FetchRequest(new Uri("https://example.org/loop")), Token);
         var huge = await fetcher.Fetcher.FetchAsync(new FetchRequest(new Uri("https://example.org/huge")), Token);
 
-        Assert.Equal(FetchOutcome.TooManyRedirects, loop.Outcome);
-        Assert.Equal(FetchOutcome.TooLarge, huge.Outcome);
+        Ensure.Must(loop.Outcome).Be(FetchOutcome.TooManyRedirects);
+        Ensure.Must(huge.Outcome).Be(FetchOutcome.TooLarge);
     }
 
     [Fact]
@@ -206,9 +207,9 @@ public sealed class CrawlFetchingTests
         var blocked = await fetcher.Fetcher.FetchAsync(new FetchRequest(new Uri("https://example.org/blocked/a")), Token);
         var limited = await fetcher.Fetcher.FetchAsync(new FetchRequest(new Uri("https://example.org/allowed")), Token);
 
-        Assert.Equal(FetchOutcome.BlockedByRobots, blocked.Outcome);
-        Assert.Equal(FetchOutcome.RateLimited, limited.Outcome);
-        Assert.Equal(TimeSpan.FromSeconds(45), limited.RetryAfter);
+        Ensure.Must(blocked.Outcome).Be(FetchOutcome.BlockedByRobots);
+        Ensure.Must(limited.Outcome).Be(FetchOutcome.RateLimited);
+        Ensure.Must(limited.RetryAfter).Be(TimeSpan.FromSeconds(45));
     }
 
     [Fact]
@@ -219,8 +220,7 @@ public sealed class CrawlFetchingTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => fetcher.Fetcher.FetchAsync(new FetchRequest(new Uri("https://example.org/")), cts.Token));
+        await Ensure.ThrowsAsync<OperationCanceledException>(() => fetcher.Fetcher.FetchAsync(new FetchRequest(new Uri("https://example.org/")), cts.Token));
     }
 
     private static FetcherFixture CreateFetcher(HttpMessageHandler handler, CrawlingOptions? options = null)

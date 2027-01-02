@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -32,19 +33,19 @@ public sealed class ApplicationConfigurationTests : IDisposable
         var search = app.Services.GetRequiredService<IOptions<SearchOptions>>().Value;
         var telemetry = app.Services.GetRequiredService<IOptions<TelemetryOptions>>().Value;
 
-        Assert.Equal(Path.Combine(directory, "bound-test.db"), database.Path);
-        Assert.True(File.Exists(database.Path));
+        Ensure.Must(database.Path).Be(Path.Combine(directory, "bound-test.db"));
+        Ensure.Must(File.Exists(database.Path)).BeTrue();
         var storage = app.Services.GetRequiredService<IAsyncDocumentStorage>();
-        Assert.Null(await storage.FindByUrlAsync("https://example.org/", timeout.Token));
+        Ensure.Must((object?)(await storage.FindByUrlAsync("https://example.org/", timeout.Token))).BeNull();
         var index = app.Services.GetRequiredService<LuceneSearcherSource>();
-        Assert.Same(index, app.Services.GetRequiredService<LuceneSearcherSource>());
-        Assert.True(Directory.Exists(Path.Combine(directory, "index")));
+        Ensure.Must(ReferenceEquals(index, app.Services.GetRequiredService<LuceneSearcherSource>())).BeTrue();
+        Ensure.Must(Directory.Exists(Path.Combine(directory, "index"))).BeTrue();
         var results = await app.Services.GetRequiredService<ISearchService>()
             .SearchAsync(new SearchRequest("hearth"), timeout.Token);
-        Assert.Empty(results.Results);
-        Assert.Equal(500, search.CandidateCount);
-        Assert.Equal(25, search.PageSize);
-        Assert.Equal(new TelemetryOptions().ServiceName, telemetry.ServiceName);
+        Ensure.Must(results.Results).BeEmpty();
+        Ensure.Must(search.CandidateCount).Be(500);
+        Ensure.Must(search.PageSize).Be(25);
+        Ensure.Must(telemetry.ServiceName).Be(new TelemetryOptions().ServiceName);
     }
 
     [Fact]
@@ -59,10 +60,9 @@ public sealed class ApplicationConfigurationTests : IDisposable
         ]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        var exception = await Assert.ThrowsAnyAsync<OptionsValidationException>(
-            () => app.StartAsync(timeout.Token));
+        var exception = await Ensure.ThrowsAsync<OptionsValidationException>(() => app.StartAsync(timeout.Token));
 
-        Assert.Contains("Crawling:PerHostConcurrency", exception.Message);
+        Ensure.Must(exception.Exception.Message).Contain("Crawling:PerHostConcurrency");
     }
 
     [Fact]
@@ -72,12 +72,12 @@ public sealed class ApplicationConfigurationTests : IDisposable
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await app.StartAsync(timeout.Token);
 
-        Assert.NotNull(app.Services.GetService<TracerProvider>());
+        Ensure.Must((object?)(app.Services.GetService<TracerProvider>())).NotBeNull();
 
         using var activity = HearthSearchTelemetry.ActivitySource.StartActivity("integration-test");
 
-        Assert.NotNull(activity);
-        Assert.True(activity.IsAllDataRequested);
+        Ensure.Must((object?)(activity)).NotBeNull();
+        Ensure.Must(activity.IsAllDataRequested).BeTrue();
     }
 
     public void Dispose() => Directory.Delete(directory, recursive: true);

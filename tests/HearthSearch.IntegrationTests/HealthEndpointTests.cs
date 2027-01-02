@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -21,12 +22,12 @@ public sealed class HealthEndpointTests : IDisposable
         await app.StartAsync(timeout.Token);
 
         var server = app.Services.GetRequiredService<IServer>();
-        var address = Assert.Single(server.Features.Get<IServerAddressesFeature>()!.Addresses);
+        var address = (server.Features.Get<IServerAddressesFeature>()!.Addresses).RequireSingle();
         using var client = new HttpClient { BaseAddress = new Uri(address) };
         using var response = await client.GetAsync(path, timeout.Token);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(timeout.Token));
+        Ensure.Must(response.StatusCode).Be(HttpStatusCode.OK);
+        Ensure.Must(await response.Content.ReadAsStringAsync(timeout.Token)).Be("Healthy");
     }
 
     public void Dispose() => Directory.Delete(directory, recursive: true);

@@ -5,6 +5,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="OmniAssert" Version="2.3.0" />
     <PackageReference Include="xunit.v3" Version="4.0.3" />
     <ProjectReference Include="../../src/HearthSearch.Api/HearthSearch.Api.csproj" />
   </ItemGroup>

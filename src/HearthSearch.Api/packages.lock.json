@@ -121,13 +121,13 @@
         "type": "Project",
         "dependencies": {
           "AngleSharp": "[1.11.4, )",
-          "HearthSearch.Core": "[1.0.0, )"
+          "HearthSearch.Core": "[0.1.0, )"
         }
       },
       "hearthsearch.indexing": {
         "type": "Project",
         "dependencies": {
-          "HearthSearch.Core": "[1.0.0, )",
+          "HearthSearch.Core": "[0.1.0, )",
           "Lucene.Net": "[4.8.0-beta00018, 4.8.0-beta00018]",
           "Lucene.Net.Analysis.Common": "[4.8.0-beta00018, 4.8.0-beta00018]"
         }
@@ -135,14 +135,14 @@
       "hearthsearch.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "HearthSearch.Core": "[1.0.0, )",
+          "HearthSearch.Core": "[0.1.0, )",
           "Turso.Data.Sqlite.Provider": "[0.8.3, 0.8.3]"
         }
       },
       "hearthsearch.search": {
         "type": "Project",
         "dependencies": {
-          "HearthSearch.Core": "[1.0.0, )",
+          "HearthSearch.Core": "[0.1.0, )",
           "Lucene.Net": "[4.8.0-beta00018, 4.8.0-beta00018]"
         }
       }

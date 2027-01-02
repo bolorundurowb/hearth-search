@@ -2,6 +2,7 @@ using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Persistence;
 using HearthSearch.Infrastructure.Persistence;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -21,20 +22,20 @@ public sealed class TransactionalPersistenceTests : IDisposable
         var fixture = Enumerable.Range(1, 5).Select(i =>
             new ImportDocument($"https://example.org/{i}", $"Title {i}", "Body", 1, 100, 100)).ToArray();
 
-        Assert.Equal(new ImportResult(5, 5), await importer.ImportAsync(fixture, Token));
+        Ensure.Must(await importer.ImportAsync(fixture, Token)).Be(new ImportResult(5, 5));
         var first = await storage.FindByUrlAsync(fixture[0].CanonicalUrl, Token);
-        Assert.NotNull(first);
-        Assert.Equal(new ImportResult(5, 0), await importer.ImportAsync(fixture, Token));
+        Ensure.Must((object?)(first)).NotBeNull();
+        Ensure.Must(await importer.ImportAsync(fixture, Token)).Be(new ImportResult(5, 0));
         var updated = fixture[0] with { Version = 2, Body = "Updated" };
-        Assert.Equal(new ImportResult(1, 1), await importer.ImportAsync([updated], Token));
-        Assert.Equal(new ImportResult(5, 0), await importer.ImportAsync(fixture, Token));
+        Ensure.Must(await importer.ImportAsync([updated], Token)).Be(new ImportResult(1, 1));
+        Ensure.Must(await importer.ImportAsync(fixture, Token)).Be(new ImportResult(5, 0));
         var current = await storage.FindByUrlAsync(updated.CanonicalUrl, Token);
-        Assert.NotNull(current);
-        Assert.Equal(first.Id, current.Id);
-        Assert.Equal(2, current.Version);
-        Assert.NotEqual(first.ContentHash, current.ContentHash);
-        Assert.Equal(5, Count("documents"));
-        Assert.Equal(6, Count("index_changes"));
+        Ensure.Must((object?)(current)).NotBeNull();
+        Ensure.Must(current.Id).Be(first.Id);
+        Ensure.Must(current.Version).Be(2);
+        Ensure.Must(!Equals(first.ContentHash, current.ContentHash)).BeTrue();
+        Ensure.Must(Count("documents")).Be(5);
+        Ensure.Must(Count("index_changes")).Be(6);
     }
 
     [Fact]
@@ -44,12 +45,11 @@ public sealed class TransactionalPersistenceTests : IDisposable
         await using var storage = new AsyncDocumentStorage(new DatabaseOptions { Path = DatabasePath });
         var first = Document(1);
         var conflicting = Document(2) with { CanonicalUrl = first.CanonicalUrl };
-        await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(
-            () => storage.UpsertBatchAsync([first, conflicting], Token));
-        Assert.Equal(0, Count("documents"));
-        Assert.Equal(0, Count("index_changes"));
-        Assert.Equal(1, await storage.UpsertBatchAsync([first], Token));
-        Assert.Equal(0, await storage.UpsertBatchAsync([first], Token));
+        await Ensure.ThrowsAsync<System.Data.Common.DbException>(() => storage.UpsertBatchAsync([first, conflicting], Token));
+        Ensure.Must(Count("documents")).Be(0);
+        Ensure.Must(Count("index_changes")).Be(0);
+        Ensure.Must(await storage.UpsertBatchAsync([first], Token)).Be(1);
+        Ensure.Must(await storage.UpsertBatchAsync([first], Token)).Be(0);
     }
 
     [Fact]
@@ -64,12 +64,12 @@ public sealed class TransactionalPersistenceTests : IDisposable
             Enumerable.Range(batch * 10, 10).Select(Document).ToArray()).ToArray();
         var writes = batches.Select(batch => storage.UpsertBatchAsync(batch, Token)).ToArray();
         var reads = batches.Select(batch => storage.FindByUrlAsync(batch[0].CanonicalUrl, Token)).ToArray();
-        Assert.Equal(200, (await Task.WhenAll(writes)).Sum());
+        Ensure.Must((await Task.WhenAll(writes)).Sum()).Be(200);
         await Task.WhenAll(reads);
-        Assert.Equal(200, Count("documents"));
-        Assert.Equal(200, Count("index_changes"));
-        Assert.Equal(0, (await Task.WhenAll(batches.Select(batch => storage.UpsertBatchAsync(batch, Token)))).Sum());
-        Assert.Equal(200, Count("index_changes"));
+        Ensure.Must(Count("documents")).Be(200);
+        Ensure.Must(Count("index_changes")).Be(200);
+        Ensure.Must((await Task.WhenAll(batches.Select(batch => storage.UpsertBatchAsync(batch, Token)))).Sum()).Be(0);
+        Ensure.Must(Count("index_changes")).Be(200);
     }
 
     [Fact]
@@ -80,13 +80,13 @@ public sealed class TransactionalPersistenceTests : IDisposable
         {
             Path = DatabasePath, BatchSize = 1, MaximumBatchBytes = 200
         });
-        await Assert.ThrowsAsync<ArgumentException>(() => storage.UpsertBatchAsync([Document(1), Document(2)], Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => storage.UpsertBatchAsync([Document(1) with { Body = new string('a', 201) }], Token));
+        await Ensure.ThrowsAsync<ArgumentException>(() => storage.UpsertBatchAsync([Document(1), Document(2)], Token));
+        await Ensure.ThrowsAsync<ArgumentException>(() => storage.UpsertBatchAsync([Document(1) with { Body = new string('a', 201) }], Token));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => storage.UpsertBatchAsync([Document(1)], cancellation.Token));
-        Assert.Equal(0, Count("documents"));
-        Assert.Equal(0, Count("index_changes"));
+        await Ensure.ThrowsAsync<OperationCanceledException>(() => storage.UpsertBatchAsync([Document(1)], cancellation.Token));
+        Ensure.Must(Count("documents")).Be(0);
+        Ensure.Must(Count("index_changes")).Be(0);
     }
 
     private static StoredDocument Document(int i) => new($"id-{i}", $"https://example.org/{i}",

@@ -6,6 +6,7 @@ using HearthSearch.Core.Search;
 using HearthSearch.Indexing.Lucene;
 using HearthSearch.Search;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -37,10 +38,10 @@ public sealed class SearchServiceTests : IDisposable
             Page("f", "Stove", "", "https://other.org/f") with { UpdatedAt = start });
         var service = Service();
         var request = new SearchRequest("stove", Language: "en", Filters: new("example.org", day, day));
-        Assert.Equal(["a", "b"], Ids(await service.SearchAsync(request, Token)).Order());
-        Assert.True((await service.SearchAsync(request, Token)).Cached);
-        Assert.Equal(["c"], Ids(await service.SearchAsync(request with { Filters = new(null, day.AddDays(1), null) }, Token)));
-        Assert.DoesNotContain("d", Ids(await service.SearchAsync(request with { Filters = new(null, null, day) }, Token)));
+        Ensure.Must(Ids(await service.SearchAsync(request, Token)).Order()).BeSequenceEqual(["a", "b"]);
+        Ensure.Must((await service.SearchAsync(request, Token)).Cached).BeTrue();
+        Ensure.Must(Ids(await service.SearchAsync(request with { Filters = new(null, day.AddDays(1), null) }, Token))).BeSequenceEqual(["c"]);
+        Ensure.Must(Ids(await service.SearchAsync(request with { Filters = new(null, null, day) }, Token))).NotContain("d");
     }
 
     [Theory]
@@ -68,7 +69,7 @@ public sealed class SearchServiceTests : IDisposable
 
         var response = await Service().SearchAsync(new SearchRequest(query), Token);
 
-        Assert.Equal(expected, string.Join(',', Ids(response).Order()));
+        Ensure.Must(string.Join(',', Ids(response).Order())).Be(expected);
     }
 
     [Fact]
@@ -81,9 +82,9 @@ public sealed class SearchServiceTests : IDisposable
         var response = await Service().SearchAsync(
             new SearchRequest("how do i clean a chimney", Language: "EN"), Token);
 
-        Assert.Empty(response.Results);
+        Ensure.Must(response.Results).BeEmpty();
         response = await Service().SearchAsync(new SearchRequest("please clean a chimney", Language: "EN"), Token);
-        Assert.Equal(["en"], Ids(response));
+        Ensure.Must(Ids(response)).BeSequenceEqual(["en"]);
     }
 
     [Fact]
@@ -98,10 +99,10 @@ public sealed class SearchServiceTests : IDisposable
         for (int page = 1; page <= 4; page++)
             pages.Add(await service.SearchAsync(new SearchRequest("same", Page: page), Token));
 
-        Assert.Equal(Enumerable.Range(0, 25).Select(i => $"doc-{i:D2}"), pages.SelectMany(Ids));
-        Assert.All(pages, page => Assert.Equal(25, page.Total));
-        Assert.All(pages, page => Assert.True(page.TotalIsCapped));
-        Assert.Empty(pages[3].Results);
+        Ensure.Must(pages.SelectMany(Ids)).BeSequenceEqual(Enumerable.Range(0, 25).Select(i => $"doc-{i:D2}"));
+        Ensure.Must(pages).AllSatisfy(page => page.Total == 25);
+        Ensure.Must(pages).AllSatisfy(page => page.TotalIsCapped);
+        Ensure.Must(pages[3].Results).BeEmpty();
     }
 
     [Fact]
@@ -112,11 +113,11 @@ public sealed class SearchServiceTests : IDisposable
 
         var response = await Service().SearchAsync(new SearchRequest("ember hearth"), Token);
 
-        string snippet = Assert.IsType<WebHit>(Assert.Single(response.Results)).Snippet;
-        Assert.Contains("<mark>ember</mark> &amp; <mark>hearth</mark> glow", snippet);
-        Assert.DoesNotContain("<script", snippet);
-        Assert.StartsWith("… ", snippet);
-        Assert.EndsWith(" …", snippet);
+        string snippet = ((response.Results).RequireSingle()).RequireType<WebHit>().Snippet;
+        Ensure.Must(snippet).Contain("<mark>ember</mark> &amp; <mark>hearth</mark> glow");
+        Ensure.Must(snippet).NotContain("<script");
+        Ensure.Must(snippet).StartWith("… ");
+        Ensure.Must(snippet).EndWith(" …");
     }
 
     [Fact]
@@ -126,9 +127,9 @@ public sealed class SearchServiceTests : IDisposable
 
         var response = await Service().SearchAsync(new SearchRequest("ember"), Token);
 
-        string snippet = Assert.IsType<WebHit>(Assert.Single(response.Results)).Snippet;
-        Assert.InRange(snippet.Length, 1, 3_000);
-        Assert.DoesNotContain("\uFFFD", snippet);
+        string snippet = ((response.Results).RequireSingle()).RequireType<WebHit>().Snippet;
+        Ensure.Must(snippet.Length).BeInRange(1, 3_000);
+        Ensure.Must(snippet).NotContain("\uFFFD");
     }
 
     [Fact]
@@ -141,9 +142,9 @@ public sealed class SearchServiceTests : IDisposable
         var correct = await service.SearchAsync(new SearchRequest("fireplace"), Token);
         var unknown = await service.SearchAsync(new SearchRequest("zzzzzzzz"), Token);
 
-        Assert.Equal("fireplace site:example.org -smoke", misspelled.DidYouMean);
-        Assert.Null(correct.DidYouMean);
-        Assert.Null(unknown.DidYouMean);
+        Ensure.Must(misspelled.DidYouMean).Be("fireplace site:example.org -smoke");
+        Ensure.Must((object?)(correct.DidYouMean)).BeNull();
+        Ensure.Must((object?)(unknown.DidYouMean)).BeNull();
     }
 
     [Fact]
@@ -152,11 +153,10 @@ public sealed class SearchServiceTests : IDisposable
         Add(Page("a", "Hentai gallery", "Hentai"), Page("b", "Hens", "Keeping hens"));
         var service = Service();
 
-        Assert.Null((await service.SearchAsync(new SearchRequest("hentaj"), Token)).DidYouMean);
-        Assert.Equal("hentai", (await service.SearchAsync(new SearchRequest("hentaj", SafeSearch: false), Token)).DidYouMean);
-        Assert.DoesNotContain(await service.SuggestAsync(new SuggestionRequest("hen"), Token),
-            suggestion => suggestion.Contains("hentai", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains("hentai", await service.SuggestAsync(new SuggestionRequest("hen", SafeSearch: false), Token));
+        Ensure.Must((object?)((await service.SearchAsync(new SearchRequest("hentaj"), Token)).DidYouMean)).BeNull();
+        Ensure.Must((await service.SearchAsync(new SearchRequest("hentaj", SafeSearch: false), Token)).DidYouMean).Be("hentai");
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("hen"), Token)).NotContain(suggestion => suggestion.Contains("hentai", StringComparison.OrdinalIgnoreCase));
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("hen", SafeSearch: false), Token)).Contain("hentai");
     }
 
     [Fact]
@@ -168,10 +168,9 @@ public sealed class SearchServiceTests : IDisposable
 
         var suggestions = await service.SuggestAsync(new SuggestionRequest("chim", PrivacyScope: "alice"), Token);
 
-        Assert.Equal(
-            ["chimney care", "Chimney sweeping basics", "Old chimney repairs", "chimney", "chimneys"], suggestions);
-        Assert.Equal(["clean chimney", "clean chimneys"], await service.SuggestAsync(new SuggestionRequest("clean chim"), Token));
-        Assert.Empty(await service.SuggestAsync(new SuggestionRequest(" "), Token));
+        Ensure.Must(suggestions).BeSequenceEqual(["chimney care", "Chimney sweeping basics", "Old chimney repairs", "chimney", "chimneys"]);
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("clean chim"), Token)).BeSequenceEqual(["clean chimney", "clean chimneys"]);
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest(" "), Token)).BeEmpty();
     }
 
     [Fact]
@@ -182,10 +181,10 @@ public sealed class SearchServiceTests : IDisposable
         await service.SearchAsync(new SearchRequest("private matter", PrivacyScope: "alice"), Token);
         await service.SearchAsync(new SearchRequest("matter private"), Token);
 
-        Assert.Contains("private matter", await service.SuggestAsync(new SuggestionRequest("priv", PrivacyScope: "alice"), Token));
-        Assert.DoesNotContain("private matter", await service.SuggestAsync(new SuggestionRequest("priv", PrivacyScope: "bob"), Token));
-        Assert.DoesNotContain("private matter", await service.SuggestAsync(new SuggestionRequest("priv"), Token));
-        Assert.DoesNotContain("matter private", await service.SuggestAsync(new SuggestionRequest("matter"), Token));
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("priv", PrivacyScope: "alice"), Token)).Contain("private matter");
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("priv", PrivacyScope: "bob"), Token)).NotContain("private matter");
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("priv"), Token)).NotContain("private matter");
+        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("matter"), Token)).NotContain("matter private");
     }
 
     [Fact]
@@ -208,14 +207,14 @@ public sealed class SearchServiceTests : IDisposable
         var images = await service.SearchAsync(new SearchRequest("hearth", SearchType.Images, Page: 3), Token);
         var videos = await service.SearchAsync(new SearchRequest("hearth", SearchType.Videos), Token);
 
-        Assert.Equal((1, 2, 2), (images.Page, images.PerPage, images.Total));
-        var first = Assert.IsType<ImageHit>(images.Results[0]);
-        Assert.Equal(new ImageHit("https://example.org/hearth.jpg", "https://example.org/small.jpg", "Lit hearth", 800, 600,
-            "https://example.org/a", first.Score, "local"), first);
-        Assert.Equal("https://example.org/dog.png", Assert.IsType<ImageHit>(images.Results[1]).Thumbnail);
-        var video = Assert.IsType<VideoHit>(Assert.Single(videos.Results));
-        Assert.Equal(("Hearth video", 90, "video"), (video.Title, video.Duration, video.Kind));
-        Assert.Contains("\"Src\":\"https://example.org/hearth.mp4\"", JsonSerializer.Serialize(videos));
+        Ensure.Must((images.Page, images.PerPage, images.Total)).Be((1, 2, 2));
+        var first = (images.Results[0]).RequireType<ImageHit>();
+        Ensure.Must(first).Be(new ImageHit("https://example.org/hearth.jpg", "https://example.org/small.jpg", "Lit hearth", 800, 600,
+            "https://example.org/a", first.Score, "local"));
+        Ensure.Must((images.Results[1]).RequireType<ImageHit>().Thumbnail).Be("https://example.org/dog.png");
+        var video = ((videos.Results).RequireSingle()).RequireType<VideoHit>();
+        Ensure.Must((video.Title, video.Duration, video.Kind)).Be(("Hearth video", (int?)90, "video"));
+        Ensure.Must(JsonSerializer.Serialize(videos)).Contain("\"Src\":\"https://example.org/hearth.mp4\"");
     }
 
     [Theory]
@@ -237,8 +236,8 @@ public sealed class SearchServiceTests : IDisposable
 
         var response = await Service().SearchAsync(new SearchRequest(query, SearchType.Images), Token);
 
-        Assert.Equal(expected, string.Join(',', response.Results.Cast<ImageHit>()
-            .Select(hit => Path.GetFileName(new Uri(hit.Src).AbsolutePath)).Order()));
+        Ensure.Must(string.Join(',', response.Results.Cast<ImageHit>()
+            .Select(hit => Path.GetFileName(new Uri(hit.Src).AbsolutePath)).Order())).Be(expected);
     }
 
     [Theory]
@@ -266,8 +265,8 @@ public sealed class SearchServiceTests : IDisposable
         var safe = await service.SearchAsync(new SearchRequest("hearth", type), Token);
         var unfiltered = await service.SearchAsync(new SearchRequest("hearth", type, SafeSearch: false), Token);
 
-        Assert.Equal(1, safe.Total);
-        Assert.Equal(5, unfiltered.Total);
+        Ensure.Must(safe.Total).Be(1);
+        Ensure.Must(unfiltered.Total).Be(5);
     }
 
     [Fact]
@@ -285,7 +284,7 @@ public sealed class SearchServiceTests : IDisposable
         var response = await Service(new SearchOptions { SafeSearchBlockedHosts = ["blocked.example"] })
             .SearchAsync(new SearchRequest("hearth", SearchType.Images), Token);
 
-        Assert.Empty(response.Results);
+        Ensure.Must(response.Results).BeEmpty();
     }
 
     [Fact]
@@ -294,22 +293,22 @@ public sealed class SearchServiceTests : IDisposable
         Add(Page("a", "Hearth", "Warm"));
         var service = Service();
 
-        Assert.False((await service.SearchAsync(new SearchRequest("hearth"), Token)).Cached);
+        Ensure.Must((await service.SearchAsync(new SearchRequest("hearth"), Token)).Cached).BeFalse();
         var cached = await service.SearchAsync(new SearchRequest("  HEARTH "), Token);
-        Assert.True(cached.Cached);
-        Assert.Equal("  HEARTH ", cached.Query);
+        Ensure.Must(cached.Cached).BeTrue();
+        Ensure.Must(cached.Query).Be("  HEARTH ");
 
         index.Refresh(Token);
-        Assert.True((await service.SearchAsync(new SearchRequest("hearth"), Token)).Cached);
+        Ensure.Must((await service.SearchAsync(new SearchRequest("hearth"), Token)).Cached).BeTrue();
 
         Add(Page("b", "Hearth", "Hot"));
         var refreshed = await service.SearchAsync(new SearchRequest("hearth"), Token);
-        Assert.False(refreshed.Cached);
-        Assert.Equal(2, refreshed.Total);
-        Assert.True(refreshed.Generation > cached.Generation);
+        Ensure.Must(refreshed.Cached).BeFalse();
+        Ensure.Must(refreshed.Total).Be(2);
+        Ensure.Must(refreshed.Generation > cached.Generation).BeTrue();
 
         time.Advance(new SearchOptions().CacheDuration);
-        Assert.False((await service.SearchAsync(new SearchRequest("hearth"), Token)).Cached);
+        Ensure.Must((await service.SearchAsync(new SearchRequest("hearth"), Token)).Cached).BeFalse();
     }
 
     [Fact]
@@ -322,7 +321,7 @@ public sealed class SearchServiceTests : IDisposable
         index.Delete("a", Token);
         index.Refresh(Token);
 
-        Assert.Equal(["b"], Ids(await service.SearchAsync(new SearchRequest("hearth"), Token)));
+        Ensure.Must(Ids(await service.SearchAsync(new SearchRequest("hearth"), Token))).BeSequenceEqual(["b"]);
     }
 
     [Fact]
@@ -343,10 +342,10 @@ public sealed class SearchServiceTests : IDisposable
             request with { Type = SearchType.Images },
         })
         {
-            Assert.False((await service.SearchAsync(other, Token)).Cached);
+            Ensure.Must((await service.SearchAsync(other, Token)).Cached).BeFalse();
         }
 
-        Assert.True((await service.SearchAsync(request, Token)).Cached);
+        Ensure.Must((await service.SearchAsync(request, Token)).Cached).BeTrue();
     }
 
     [Fact]
@@ -357,12 +356,12 @@ public sealed class SearchServiceTests : IDisposable
         foreach (string query in new[] { "one", "two", "one", "three" })
             await service.SearchAsync(new SearchRequest(query), Token);
 
-        Assert.True((await service.SearchAsync(new SearchRequest("one"), Token)).Cached);
-        Assert.False((await service.SearchAsync(new SearchRequest("two"), Token)).Cached);
+        Ensure.Must((await service.SearchAsync(new SearchRequest("one"), Token)).Cached).BeTrue();
+        Ensure.Must((await service.SearchAsync(new SearchRequest("two"), Token)).Cached).BeFalse();
 
         var uncached = Service(new SearchOptions { CacheCapacity = 0 });
         await uncached.SearchAsync(new SearchRequest("one"), Token);
-        Assert.False((await uncached.SearchAsync(new SearchRequest("one"), Token)).Cached);
+        Ensure.Must((await uncached.SearchAsync(new SearchRequest("one"), Token)).Cached).BeFalse();
     }
 
     [Fact]
@@ -370,13 +369,12 @@ public sealed class SearchServiceTests : IDisposable
     {
         var service = Service();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest(" "), Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest(new string('a', 257)), Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest("a", Page: 0), Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest("a", Page: 101), Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SuggestAsync(new SuggestionRequest(new string('a', 257)), Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => service.SearchAsync(new SearchRequest("a"), new CancellationToken(canceled: true)));
+        await Ensure.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest(" "), Token));
+        await Ensure.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest(new string('a', 257)), Token));
+        await Ensure.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest("a", Page: 0), Token));
+        await Ensure.ThrowsAsync<ArgumentException>(() => service.SearchAsync(new SearchRequest("a", Page: 101), Token));
+        await Ensure.ThrowsAsync<ArgumentException>(() => service.SuggestAsync(new SuggestionRequest(new string('a', 257)), Token));
+        await Ensure.ThrowsAsync<OperationCanceledException>(() => service.SearchAsync(new SearchRequest("a"), new CancellationToken(canceled: true)));
     }
 
     [Fact]
@@ -397,13 +395,13 @@ public sealed class SearchServiceTests : IDisposable
                 .Select(_ => service.SearchAsync(new SearchRequest("hearth"), Token))))
             {
                 if (generations.TryGetValue(response.Generation, out int total))
-                    Assert.Equal(total, response.Total);
+                    Ensure.Must(response.Total).Be(total);
                 generations[response.Generation] = response.Total;
             }
         }
 
         await writer;
-        Assert.Equal(51, (await service.SearchAsync(new SearchRequest("hearth"), Token)).Total);
+        Ensure.Must((await service.SearchAsync(new SearchRequest("hearth"), Token)).Total).Be(51);
     }
 
     [Fact]
@@ -435,8 +433,8 @@ public sealed class SearchServiceTests : IDisposable
             double gain = ranked.Select((id, rank) => Gain(grades.GetValueOrDefault(id), rank)).Sum();
             double ideal = grades.Values.OrderDescending().Select(Gain).Sum();
 
-            Assert.Equal(1.0, (double)ranked.Count(grades.ContainsKey) / grades.Count);
-            Assert.True(gain / ideal >= 0.95, $"NDCG@10 for {query} was {gain / ideal:F3}: {string.Join(", ", ranked)}");
+            Ensure.Must((double)ranked.Count(grades.ContainsKey) / grades.Count).Be(1.0);
+            Ensure.Must(gain / ideal >= 0.95).BeTrue();
         }
     }
 
@@ -450,17 +448,17 @@ public sealed class SearchServiceTests : IDisposable
         var service = Service(new SearchOptions { PageSize = 2, DomainResultLimit = 1 });
         var first = await service.SearchAsync(new SearchRequest("garden"), Token);
         var second = await service.SearchAsync(new SearchRequest("garden", Page: 2), Token);
-        Assert.Equal(["a", "d"], Ids(first));
-        Assert.Equal(["c"], Ids(second));
-        Assert.Equal(3, first.Total);
+        Ensure.Must(Ids(first)).BeSequenceEqual(["a", "d"]);
+        Ensure.Must(Ids(second)).BeSequenceEqual(["c"]);
+        Ensure.Must(first.Total).Be(3);
     }
 
     [Fact]
     public async Task IncomingAnchorRetrievesDestinationAndCanBeExcluded()
     {
         Add(Page("a", "Reference", "Details") with { IncomingAnchors = ["garden irrigation"] });
-        Assert.Equal(["a"], Ids(await Service().SearchAsync(new SearchRequest("garden irrigation"), Token)));
-        Assert.Empty(Ids(await Service().SearchAsync(new SearchRequest("reference -irrigation"), Token)));
+        Ensure.Must(Ids(await Service().SearchAsync(new SearchRequest("garden irrigation"), Token))).BeSequenceEqual(["a"]);
+        Ensure.Must(Ids(await Service().SearchAsync(new SearchRequest("reference -irrigation"), Token))).BeEmpty();
     }
 
     [Fact]
@@ -469,7 +467,7 @@ public sealed class SearchServiceTests : IDisposable
         Add(Page("a", "Reference", "garden soil soil soil soil soil soil irrigation"),
             Page("b", "Reference", "garden irrigation soil soil soil soil soil soil"));
         var service = Service(new SearchOptions { ProximityBoost = 1 });
-        Assert.Equal("b", Ids(await service.SearchAsync(new SearchRequest("garden irrigation"), Token)).First());
+        Ensure.Must(Ids(await service.SearchAsync(new SearchRequest("garden irrigation"), Token)).First()).Be("b");
     }
 
     [Fact]
@@ -480,8 +478,8 @@ public sealed class SearchServiceTests : IDisposable
             Page("b", "garden", body, "https://two.test/b") with { SimHash = 0x123456789abcdef1, ContentHash = "b" },
             Page("c", "garden", body, "https://two.test/c") with { SimHash = 0xfedcba9876543210, ContentHash = "c" });
         var service = Service();
-        Assert.Equal(["a", "c"], Ids(await service.SearchAsync(new SearchRequest("garden"), Token)));
-        Assert.Equal(["b", "c"], Ids(await service.SearchAsync(new SearchRequest("garden site:two.test"), Token)));
+        Ensure.Must(Ids(await service.SearchAsync(new SearchRequest("garden"), Token))).BeSequenceEqual(["a", "c"]);
+        Ensure.Must(Ids(await service.SearchAsync(new SearchRequest("garden site:two.test"), Token))).BeSequenceEqual(["b", "c"]);
     }
 
     [Theory]
@@ -494,7 +492,7 @@ public sealed class SearchServiceTests : IDisposable
             Page("b", "Reference", "garden soil soil soil soil soil irrigation garden"));
         var baseline = await Service(new SearchOptions { ProximityBoost = 0 }).SearchAsync(new SearchRequest(query), Token);
         var boosted = await Service().SearchAsync(new SearchRequest(query), Token);
-        Assert.Equal(Ids(baseline).Order(), Ids(boosted).Order());
+        Ensure.Must(Ids(boosted).Order()).BeSequenceEqual(Ids(baseline).Order());
     }
 
     private static double Gain(int grade, int rank) => (Math.Pow(2, grade) - 1) / Math.Log2(rank + 2);

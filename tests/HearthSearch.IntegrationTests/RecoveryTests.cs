@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -79,7 +80,7 @@ public sealed class RecoveryTests : IAsyncLifetime
                 process.Kill(entireProcessTree: true);
                 await process.WaitForExitAsync(CancellationToken.None);
             }
-            Assert.InRange(Scalar("SELECT COUNT(*) FROM crawl_frontier WHERE status = 'leased'"), 1, 16);
+            Ensure.Must(Scalar("SELECT COUNT(*) FROM crawl_frontier WHERE status = 'leased'")).BeInRange(1, 16);
             held.Clear();
         }
 
@@ -88,9 +89,9 @@ public sealed class RecoveryTests : IAsyncLifetime
         await WaitForTotalAsync(app, PageCount);
         await app.StopAsync(Token);
 
-        Assert.Equal(PageCount, Scalar("SELECT COUNT(*) FROM documents"));
-        Assert.Equal(PageCount, Scalar("SELECT accepted_urls FROM crawl_jobs"));
-        Assert.Equal(PageCount, Scalar("SELECT COUNT(*) FROM crawl_frontier WHERE status = 'pending'"));
+        Ensure.Must(Scalar("SELECT COUNT(*) FROM documents")).Be(PageCount);
+        Ensure.Must(Scalar("SELECT accepted_urls FROM crawl_jobs")).Be(PageCount);
+        Ensure.Must(Scalar("SELECT COUNT(*) FROM crawl_frontier WHERE status = 'pending'")).Be(PageCount);
         AssertEveryVersionHasAnEvent();
     }
 
@@ -109,13 +110,13 @@ public sealed class RecoveryTests : IAsyncLifetime
             await requested.Task.WaitAsync(Token);
             var timer = Stopwatch.StartNew();
             await app.StopAsync(Token);
-            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(10), $"Shutdown took {timer.Elapsed}.");
+            Ensure.Must(timer.Elapsed < TimeSpan.FromSeconds(10)).BeTrue();
         }
 
-        Assert.Empty(errors.Messages);
-        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM crawl_frontier WHERE status IN ('leased', 'failed')"));
+        Ensure.Must(errors.Messages).BeEmpty();
+        Ensure.Must(Scalar("SELECT COUNT(*) FROM crawl_frontier WHERE status IN ('leased', 'failed')")).Be(0);
         // An interrupted fetch must not count towards the attempt limit.
-        Assert.Equal(0, Scalar("SELECT COALESCE(MAX(attempt_count), 0) FROM crawl_frontier"));
+        Ensure.Must(Scalar("SELECT COALESCE(MAX(attempt_count), 0) FROM crawl_frontier")).Be(0);
         AssertEveryVersionHasAnEvent();
     }
 
@@ -140,8 +141,8 @@ public sealed class RecoveryTests : IAsyncLifetime
             File.Copy(file, Path.Combine(directory.FullName, Path.GetFileName(file)));
 
         string url = await RunUntilTotalAsync(1);
-        Assert.Equal("https://example.org/before", url);
-        Assert.Equal(1, Scalar("SELECT COUNT(*) FROM documents"));
+        Ensure.Must(url).Be("https://example.org/before");
+        Ensure.Must(Scalar("SELECT COUNT(*) FROM documents")).Be(1);
     }
 
     [Fact]
@@ -166,16 +167,16 @@ public sealed class RecoveryTests : IAsyncLifetime
                 .Select(_ => queue.ExecuteAsync(() => Interlocked.Increment(ref ran), cancel.Token)).ToArray();
             await cancel.CancelAsync();
             foreach (var task in waiting)
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Token));
+                await Ensure.ThrowsAsync<OperationCanceledException>(() => task.WaitAsync(Token));
         }
         finally
         {
             release.Set();
         }
 
-        Assert.Equal(1, await running);
-        Assert.Equal(2, await queue.ExecuteAsync(() => 2, Token));
-        Assert.Equal(0, ran);
+        Ensure.Must(await running).Be(1);
+        Ensure.Must(await queue.ExecuteAsync(() => 2, Token)).Be(2);
+        Ensure.Must(ran).Be(0);
     }
 
     public async ValueTask DisposeAsync()
@@ -227,10 +228,10 @@ public sealed class RecoveryTests : IAsyncLifetime
     private void Store(string id) => new DocumentStorage(DatabasePath).Upsert(
         new StoredDocument(id, "https://example.org/" + id, "example.org", id, "hearth", "hash-" + id, 1, 1, 1), Token);
 
-    private void AssertEveryVersionHasAnEvent() => Assert.Equal(0, Scalar("""
+    private void AssertEveryVersionHasAnEvent() => Ensure.Must(Scalar("""
         SELECT COUNT(*) FROM documents d WHERE NOT EXISTS (
             SELECT 1 FROM index_changes c WHERE c.document_id = d.id AND c.document_version = d.version)
-        """));
+        """)).Be(0);
 
     private long Scalar(string sql)
     {

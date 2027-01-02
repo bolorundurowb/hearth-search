@@ -1,6 +1,7 @@
 using HearthSearch.Core.Indexing;
 using HearthSearch.Indexing;
 using Xunit;
+using OmniAssert;
 
 namespace HearthSearch.IntegrationTests;
 
@@ -11,11 +12,11 @@ public sealed class PageRankCalculatorTests
     [Fact]
     public void EmptyAndSingleNodeGraphsProduceExpectedScores()
     {
-        Assert.Empty(PageRankCalculator.Compute(new LinkGraphSnapshot([], []), cancellationToken: Token));
+        Ensure.Must(PageRankCalculator.Compute(new LinkGraphSnapshot([], []), cancellationToken: Token)).BeEmpty();
 
-        var single = Assert.Single(PageRankCalculator.Compute(new LinkGraphSnapshot(["a"], []), cancellationToken: Token));
-        Assert.Equal("a", single.DocumentId);
-        Assert.Equal(1.0, single.Score, 6);
+        var single = (PageRankCalculator.Compute(new LinkGraphSnapshot(["a"], []), cancellationToken: Token)).RequireSingle();
+        Ensure.Must(single.DocumentId).Be("a");
+        Ensure.Must(Math.Round(single.Score, 6)).Be(Math.Round(1.0, 6));
     }
 
     [Fact]
@@ -29,10 +30,10 @@ public sealed class PageRankCalculatorTests
         var scores = PageRankCalculator.Compute(graph, cancellationToken: Token)
             .ToDictionary(s => s.DocumentId, s => s.Score);
 
-        Assert.Equal(1.0, scores["hub"], 6);
-        Assert.True(scores["hub"] > scores["a"]);
-        Assert.Equal(scores["a"], scores["b"], 6);
-        Assert.Equal(scores["b"], scores["c"], 6);
+        Ensure.Must(Math.Round(scores["hub"], 6)).Be(Math.Round(1.0, 6));
+        Ensure.Must(scores["hub"] > scores["a"]).BeTrue();
+        Ensure.Must(Math.Round(scores["b"], 6)).Be(Math.Round(scores["a"], 6));
+        Ensure.Must(Math.Round(scores["c"], 6)).Be(Math.Round(scores["b"], 6));
     }
 
     [Fact]
@@ -45,8 +46,8 @@ public sealed class PageRankCalculatorTests
         var first = PageRankCalculator.Compute(graph, cancellationToken: Token);
         var second = PageRankCalculator.Compute(graph, cancellationToken: Token);
 
-        Assert.Equal(first, second);
-        Assert.True(first[1].Score > first[0].Score);
+        Ensure.Must(second).BeSequenceEqual(first);
+        Ensure.Must(first[1].Score > first[0].Score).BeTrue();
     }
 
     [Fact]
@@ -57,8 +58,8 @@ public sealed class PageRankCalculatorTests
             ["site", "site", "site", "resource", "external"]);
         var baseline = PageRankCalculator.Compute(graph, cancellationToken: Token);
         var weighted = PageRankCalculator.Compute(graph, cancellationToken: Token, internalLinkWeight: 0.25, distinctReferringHosts: true);
-        Assert.True(weighted[2].Score < baseline[2].Score);
-        Assert.Equal(1.0, weighted[3].Score, 6);
+        Ensure.Must(weighted[2].Score < baseline[2].Score).BeTrue();
+        Ensure.Must(Math.Round(weighted[3].Score, 6)).Be(Math.Round(1.0, 6));
     }
 
     [Fact]
@@ -66,9 +67,9 @@ public sealed class PageRankCalculatorTests
     {
         var graph = new LinkGraphSnapshot(["a"], []);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, dampingFactor: 0, cancellationToken: Token));
-        Assert.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, dampingFactor: 1, cancellationToken: Token));
-        Assert.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, maxIterations: 0, cancellationToken: Token));
-        Assert.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, convergenceTolerance: 0, cancellationToken: Token));
+        Ensure.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, dampingFactor: 0, cancellationToken: Token));
+        Ensure.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, dampingFactor: 1, cancellationToken: Token));
+        Ensure.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, maxIterations: 0, cancellationToken: Token));
+        Ensure.Throws<ArgumentOutOfRangeException>(() => PageRankCalculator.Compute(graph, convergenceTolerance: 0, cancellationToken: Token));
     }
 }
