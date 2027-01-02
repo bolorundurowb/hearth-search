@@ -50,7 +50,7 @@ Persist document updates and corresponding index changes atomically. Cancel queu
 
 ### Crawling and recovery
 
-Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsing and persistence independently and propagate backpressure. Apply destination and redirect validation, robots policies, timeouts, response-size limits and per-host controls. Persist accepted work so jobs can recover across restarts. Jobs with `AllowExternal` may enqueue eligible public links on other hosts. The current administration API still creates site-scoped jobs.
+Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsing and persistence independently and propagate backpressure. Apply destination and redirect validation, robots policies, timeouts, response-size limits and per-host controls. Persist accepted work so jobs can recover across restarts. Jobs with `AllowExternal` may enqueue eligible public links on other hosts. `POST /api/crawl` accepts `allowExternal` and keeps site-scoped jobs as the default.
 
 ### Indexing and search
 
