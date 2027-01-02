@@ -40,3 +40,11 @@ The full solution suite passed 175 tests. The licence audit verified 48 locked p
 ## Remaining evaluation
 
 The initial corpus is too small to establish general web relevance or false merge rates. Larger independent multi-domain content, independently dated pages, crawl/replay stress cases, and paired latency and indexing throughput measurements are needed before treating the milestone acceptance criteria as complete. Domain diversity uses exact hosts because no public suffix data is bundled. The current benchmark is a starting point for continuing evaluation.
+
+## Follow-up measurements
+
+The candidate ranking path now reads fingerprints and hosts through segment-local Lucene doc values. Existing segments without host doc values use stored hosts. Rebuild the index to populate all derived fields. Compared with the initial implementation, two-word search p95 decreased from 19.480 to 6.801 ms on the 10,000-document benchmark. The earlier pre-milestone measurement was 4.156 ms.
+
+The paired 1,000-document synthetic index measured 64,950 bytes without enrichment and 74,023 bytes with anchor text and hashes. Throughput was 7,391.6 and 8,822.4 documents/s respectively, including commit. These single-run timings include warm-up effects. On the enriched index, 200 reachable candidates collapsed to 100 unique groups, with no distinct groups lost in this fixture. The paired query p95 increased from 2.756 to 3.133 ms with quality controls enabled. Anchor-only retrieval returned 100 unique destinations. The first 200 candidates all came from one host, so this fixture cannot establish improved host coverage.
+
+The 180-test suite includes late discovery, anchor removal, restart, acknowledged outbox scan, SimHash copies, filters and proximity eligibility tests. A repeated source crawl queues destination updates only when the label changes or is removed.

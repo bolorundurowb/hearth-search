@@ -17,7 +17,7 @@ public sealed class SearchService : ISearchService
     internal static readonly Sort StableOrder = new(
         SortField.FIELD_SCORE, new SortField(IndexFields.Id, SortFieldType.STRING));
 
-    private static readonly HashSet<string> HostFields = [IndexFields.Host];
+    
 
     private static readonly HashSet<string> WebFields =
         [IndexFields.Title, IndexFields.Url, IndexFields.Body, IndexFields.Favicon];
@@ -145,13 +145,13 @@ public sealed class SearchService : ISearchService
         {
             var hashes = new HashSet<string>(StringComparer.Ordinal);
             var fingerprints = new List<ulong>();
-            var fields = new HashSet<string> { IndexFields.ContentHash, IndexFields.SimHash };
+            
             ranked = ranked.Where(candidate =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var doc = searcher.Doc(candidate.DocId, fields);
-                string? hash = doc.Get(IndexFields.ContentHash);
-                ulong? fingerprint = doc.GetField(IndexFields.SimHash)?.GetInt64Value() is long value ? unchecked((ulong)value) : null;
+                
+                string? hash = candidate.ContentHash;
+                ulong? fingerprint = candidate.SimHash;
                 if (hash is not null && hashes.Contains(hash) ||
                     fingerprint is ulong bits && fingerprints.Any(existing =>
                         System.Numerics.BitOperations.PopCount(existing ^ bits) <= options.NearDuplicateDistance))
@@ -168,7 +168,7 @@ public sealed class SearchService : ISearchService
             ranked = ranked.OrderBy(candidate =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string host = searcher.Doc(candidate.DocId, HostFields).Get(IndexFields.Host);
+                string host = candidate.Host;
                 int count = counts.GetValueOrDefault(host);
                 counts[host] = count + 1;
                 return count >= options.DomainResultLimit;

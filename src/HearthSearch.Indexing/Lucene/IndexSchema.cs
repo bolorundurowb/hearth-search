@@ -53,6 +53,7 @@ public static class IndexSchema
             new NumericDocValuesField(DocumentVersion, source.Version),
             new StringField(Url, source.CanonicalUrl, Field.Store.YES),
             new StringField(Host, uri.IdnHost.ToLowerInvariant(), Field.Store.YES),
+            new SortedDocValuesField(Host, new BytesRef(uri.IdnHost.ToLowerInvariant())),
             new StringField(FileExtension, extension, Field.Store.YES),
             new TextField(Title, source.Title, Field.Store.YES),
             new TextField(Body, source.Body, Field.Store.YES),
@@ -64,9 +65,15 @@ public static class IndexSchema
         };
 
         if (!string.IsNullOrEmpty(source.ContentHash) && source.Body.Length > 0)
+            {
             document.Add(new StoredField(IndexFields.ContentHash, source.ContentHash));
+            document.Add(new SortedDocValuesField(IndexFields.ContentHash, new BytesRef(source.ContentHash)));
+        }
         if (source.SimHash is ulong fingerprint && source.Body.Length >= 200)
+            {
             document.Add(new StoredField(IndexFields.SimHash, unchecked((long)fingerprint)));
+            document.Add(new NumericDocValuesField(IndexFields.SimHash, unchecked((long)fingerprint)));
+        }
         foreach (string anchor in source.IncomingAnchors ?? [])
             document.Add(new TextField(IndexFields.IncomingAnchor, anchor, Field.Store.YES));
         if (source.FaviconUrl is not null)

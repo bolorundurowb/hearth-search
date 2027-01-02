@@ -132,7 +132,7 @@ public sealed class IndexOutbox(DatabaseOptions options) : IAsyncDisposable
     {
         using var command = DatabaseConnection.Command(connection, """
             SELECT d.host, MIN(l.anchor_text) FROM links l JOIN documents d ON d.id = l.source_document_id
-            WHERE l.destination_url = $url AND l.anchor_text IS NOT NULL AND l.anchor_text <> ''
+            WHERE l.destination_url = $url AND d.canonical_url <> $url AND l.anchor_text IS NOT NULL AND l.anchor_text <> ''
             GROUP BY d.host ORDER BY d.host LIMIT 32
             """, ("$url", url));
         using var row = command.ExecuteReader();

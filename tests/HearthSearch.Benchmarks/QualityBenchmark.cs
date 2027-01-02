@@ -61,6 +61,7 @@ internal static class QualityBenchmark
                     Console.WriteLine($"{name} {group.Key.Split}/{group.Key.Group}: NDCG@10 {metrics.Average(m => m.Ndcg):F3}; recall@10 {metrics.Average(m => m.Recall):F3}; zero {metrics.Average(m => m.Zero):P0}; p95 {times[(int)Math.Ceiling(times.Count * .95) - 1]:F3} ms");
                 }
             }
+            await MeasureQualityFeaturesAsync();
             var graph = new LinkGraphSnapshot(["a", "b", "menu", "resource", "external"],
                 [new(0, 2), new(0, 3), new(1, 2), new(1, 3), new(4, 3)],
                 ["site", "site", "site", "resource", "external"]);
@@ -74,6 +75,59 @@ internal static class QualityBenchmark
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static async Task MeasureQualityFeaturesAsync()
+    {
+        foreach (bool enriched in new[] { false, true })
+        {
+            string path = Directory.CreateTempSubdirectory("hearth-quality-paired-").FullName;
+            try
+            {
+                using var source = new LuceneSearcherSource(new IndexingOptions { Path = path });
+                var watch = Stopwatch.StartNew();
+                const int count = 1000;
+                for (int i = 0; i < count; i++)
+                {
+                    int group = i % 100;
+                    string host = i < 900 ? "dominant.test" : $"host{i % 10}.test";
+                    string body = $"garden irrigation reference number {group} " + new string('x', 220);
+                    var document = new IndexedDocument($"doc-{i:D4}", 1, $"https://{host}/{i}", "Garden irrigation",
+                        body, [], "en", 0, 0, []);
+                    if (enriched)
+                        document = document with { ContentHash = $"group-{group}", IncomingAnchors = ["watering guide"] };
+                    source.Current.Upsert(document);
+                }
+                source.Current.Commit();
+                source.Current.Refresh();
+                Console.WriteLine($"Paired index enriched={enriched}: {count / watch.Elapsed.TotalSeconds:F1} docs/s; {Directory.GetFiles(path).Sum(p => new FileInfo(p).Length)} bytes");
+                foreach (bool enabled in new[] { false, true })
+                {
+                    var service = new SearchService(source, new SearchOptions
+                    {
+                        CacheCapacity = 0, DomainResultLimit = enabled ? 3 : 0,
+                        NearDuplicateDistance = enabled ? 3 : -1, ProximityBoost = enabled ? .15f : 0
+                    }, TimeProvider.System);
+                    SearchResponse result = await service.SearchAsync(new SearchRequest("garden irrigation"), CancellationToken.None);
+                    var times = new List<double>();
+                    for (int i = 0; i < 100; i++)
+                    {
+                        long start = Stopwatch.GetTimestamp();
+                        result = await service.SearchAsync(new SearchRequest("garden irrigation"), CancellationToken.None);
+                        times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    }
+                    times.Sort();
+                    var hits = result.Results.Cast<WebHit>().ToArray();
+                    var anchor = await service.SearchAsync(new SearchRequest("watering guide"), CancellationToken.None);
+                    int groups = hits.Select(hit => int.Parse(new Uri(hit.Url).AbsolutePath.TrimStart('/')) % 100).Distinct().Count();
+                    Console.WriteLine($"Paired query enriched={enriched} enabled={enabled}: total={result.Total}; unique groups={groups}; hosts={hits.Select(hit => new Uri(hit.Url).Host).Distinct().Count()}; anchor hits={anchor.Total}; p95={times[94]:F3} ms");
+                }
+            }
+            finally
+            {
+                Directory.Delete(path, recursive: true);
+            }
         }
     }
 

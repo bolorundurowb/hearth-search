@@ -472,6 +472,31 @@ public sealed class SearchServiceTests : IDisposable
         Assert.Equal("b", Ids(await service.SearchAsync(new SearchRequest("garden irrigation"), Token)).First());
     }
 
+    [Fact]
+    public async Task SimHashCopiesCollapseAfterFiltersAndDistinctContentRemains()
+    {
+        string body = new string('x', 250);
+        Add(Page("a", "garden", body, "https://one.test/a") with { SimHash = 0x123456789abcdef0, ContentHash = "a" },
+            Page("b", "garden", body, "https://two.test/b") with { SimHash = 0x123456789abcdef1, ContentHash = "b" },
+            Page("c", "garden", body, "https://two.test/c") with { SimHash = 0xfedcba9876543210, ContentHash = "c" });
+        var service = Service();
+        Assert.Equal(["a", "c"], Ids(await service.SearchAsync(new SearchRequest("garden"), Token)));
+        Assert.Equal(["b", "c"], Ids(await service.SearchAsync(new SearchRequest("garden site:two.test"), Token)));
+    }
+
+    [Theory]
+    [InlineData("garden irrigation")]
+    [InlineData("irrigation garden")]
+    [InlineData("garden garden")]
+    public async Task ProximityPreservesEligibleResults(string query)
+    {
+        Add(Page("a", "Reference", "garden irrigation garden"),
+            Page("b", "Reference", "garden soil soil soil soil soil irrigation garden"));
+        var baseline = await Service(new SearchOptions { ProximityBoost = 0 }).SearchAsync(new SearchRequest(query), Token);
+        var boosted = await Service().SearchAsync(new SearchRequest(query), Token);
+        Assert.Equal(Ids(baseline).Order(), Ids(boosted).Order());
+    }
+
     private static double Gain(int grade, int rank) => (Math.Pow(2, grade) - 1) / Math.Log2(rank + 2);
 
     private static IEnumerable<string> Ids(SearchResponse response) =>
