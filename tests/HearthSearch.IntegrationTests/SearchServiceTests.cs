@@ -25,6 +25,38 @@ public sealed class SearchServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("latest garden", 0.8)]
+    [InlineData("garden portal", 0.975)]
+    [InlineData("garden guide", 0.95)]
+    [InlineData("garden", 0.9)]
+    [InlineData("latest garden guide", 0.9)]
+    [InlineData("garden -news", 0.9)]
+    public async Task IntentWeightsPreserveMissingDateAndCacheSemantics(string query, double expected)
+    {
+        Add(Page("a", "latest garden guide portal", "garden") with { UpdatedAt = 0, Authority = 1 });
+        var service = Service();
+        var response = await service.SearchAsync(new SearchRequest(query), Token);
+        Ensure.Must(Math.Round(response.Results.Single().Score, 4)).Be(expected);
+        time.Advance(TimeSpan.FromMinutes(1));
+        var cached = await service.SearchAsync(new SearchRequest("  " + query.ToUpperInvariant()), Token);
+        Ensure.Must(cached.Cached).BeTrue();
+        Ensure.Must(cached.Results.Single().Score).Be(response.Results.Single().Score);
+        var fixedService = Service(new SearchOptions { IntentRankingEnabled = false });
+        var baseline = await fixedService.SearchAsync(new SearchRequest(query), Token);
+        Ensure.Must(Math.Round(baseline.Results.Single().Score, 4)).Be(0.9);
+    }
+
+    [Fact]
+    public async Task LatestPrefersFreshContentOverAnUndatedAuthority()
+    {
+        Add(Page("a", "latest garden", "garden") with { UpdatedAt = 0, Authority = 1 },
+            Page("b", "latest garden", "garden") with { UpdatedAt = time.GetUtcNow().ToUnixTimeMilliseconds() });
+        var service = Service();
+        Ensure.Must(Ids(await service.SearchAsync(new SearchRequest("garden"), Token))).BeSequenceEqual(["a", "b"]);
+        Ensure.Must(Ids(await service.SearchAsync(new SearchRequest("latest garden"), Token))).BeSequenceEqual(["b", "a"]);
+    }
+
     [Fact]
     public async Task FiltersBeforeRankingAndSeparatesCachedDateRanges()
     {

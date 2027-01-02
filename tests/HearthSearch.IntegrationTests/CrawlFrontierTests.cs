@@ -372,6 +372,26 @@ public sealed class CrawlFrontierTests : IDisposable
     }
 
     [Fact]
+    public async Task ValidatorChangesPreserveFreshnessUntilContentChanges()
+    {
+        await using var frontier = OpenFrontier();
+        await frontier.CreateJobAsync("job", Job("https://a.test/"), Token);
+        var extractor = new AngleSharpPageExtractor(new UrlNormalizer());
+        var storage = new DocumentStorage(DatabasePath);
+        long first = time.GetUtcNow().ToUnixTimeMilliseconds();
+        foreach (var (tag, body) in new[] { ("one", "original"), ("two", "original"), ("three", "changed") })
+        {
+            var lease = (await frontier.LeaseAsync(1, Token)).RequireSingle();
+            var page = await extractor.ExtractAsync(lease.Url, $"<p>{body}</p>", Token);
+            Ensure.Must(await frontier.SaveAsync(lease, new(FetchOutcome.Ok, lease.Url, ETag: tag), page, Token)).BeTrue();
+            var document = storage.FindByUrl(lease.Url.AbsoluteUri, Token)!;
+            Ensure.Must(document.FetchedAt).Be(time.GetUtcNow().ToUnixTimeMilliseconds());
+            Ensure.Must(document.UpdatedAt).Be(body == "original" ? first : document.FetchedAt);
+            time.Advance(crawling.RefreshInterval);
+        }
+    }
+
+    [Fact]
     public async Task MalformedPageAndConditionalRefreshSurviveRestart()
     {
         var options = new DatabaseOptions { Path = DatabasePath };

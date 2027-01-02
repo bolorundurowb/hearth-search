@@ -14,13 +14,14 @@ internal readonly record struct RankedCandidate(int DocId, string Id, double Sco
 internal sealed class CandidateReranker(SearchOptions options, TimeProvider timeProvider)
 {
     private const double MillisecondsPerDay = 86_400_000.0;
-    private sealed record Columns(NumericDocValues Authority, NumericDocValues UpdatedAt,
+    private sealed record Columns(NumericDocValues Authority, NumericDocValues? UpdatedAt,
         SortedDocValues? Host, SortedDocValues? ContentHash, NumericDocValues? SimHash, IBits? SimHashPresent);
     private static readonly HashSet<string> LegacyHostField = [IndexFields.Host];
 
     public IReadOnlyList<RankedCandidate> Rerank(
         IndexSearcher searcher,
         ScoreDoc[] candidates,
+        ParsedQuery query,
         CancellationToken cancellationToken)
     {
         if (candidates.Length == 0)
@@ -34,6 +35,7 @@ internal sealed class CandidateReranker(SearchOptions options, TimeProvider time
         }
 
         long nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var (authorityWeight, freshnessWeight) = Weights(query);
         double totalWeight = options.TextWeight + options.AuthorityWeight + options.FreshnessWeight;
         double decayRate = Math.Log(2.0) / options.FreshnessHalfLifeDays;
 
@@ -60,12 +62,12 @@ internal sealed class CandidateReranker(SearchOptions options, TimeProvider time
             string id = ((BytesRef)((FieldDoc)hit).Fields[1]).Utf8ToString();
             double normText = maxBm25 > 0.0 ? Math.Clamp(hit.Score / maxBm25, 0.0, 1.0) : 0.0;
             double authority = Math.Clamp(BitConverter.Int64BitsToDouble(values.Authority.Get(row)), 0.0, 1.0);
-            long updatedAt = values.UpdatedAt.Get(row);
+            long updatedAt = values.UpdatedAt?.Get(row) ?? 0;
             double freshness = ComputeFreshness(updatedAt, nowMs, decayRate);
 
             double combined = (options.TextWeight * normText +
-                options.AuthorityWeight * authority +
-                options.FreshnessWeight * freshness) / totalWeight;
+                authorityWeight * authority +
+                freshnessWeight * freshness) / totalWeight;
 
             string host = ReadString(values.Host, row) ?? searcher.Doc(hit.Doc, LegacyHostField).Get(IndexFields.Host);
             string? hash = ReadString(values.ContentHash, row);
@@ -81,6 +83,44 @@ internal sealed class CandidateReranker(SearchOptions options, TimeProvider time
         });
 
         return ranked;
+    }
+
+    private (double Authority, double Freshness) Weights(ParsedQuery query)
+    {
+        double authority = options.AuthorityWeight;
+        double freshness = options.FreshnessWeight;
+        if (!options.IntentRankingEnabled || authority == 0 || freshness == 0)
+            return (authority, freshness);
+
+        bool timely = false, navigation = false, evergreen = false;
+        foreach (var clause in query.Clauses)
+        {
+            if (clause.Excluded || clause.Kind != QueryClauseKind.Word)
+                continue;
+
+            switch (clause.Value)
+            {
+                case "latest" or "today" or "breaking" or "recent" or "news":
+                    timely = true;
+                    break;
+                case "login" or "homepage" or "official" or "portal":
+                    navigation = true;
+                    break;
+                case "definition" or "history" or "tutorial" or "guide" or "reference":
+                    evergreen = true;
+                    break;
+            }
+        }
+
+        // Transfer only between the secondary signals, keeping text relevance fixed.
+        double transfer = (timely, navigation, evergreen) switch
+        {
+            (true, false, false) => authority / 2,
+            (false, true, false) => -freshness * 0.75,
+            (false, false, true) => -freshness / 2,
+            _ => 0
+        };
+        return (authority - transfer, freshness + transfer);
     }
 
     private static string? ReadString(SortedDocValues? column, int row)

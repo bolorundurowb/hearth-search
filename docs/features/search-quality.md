@@ -54,3 +54,18 @@ The 180-test suite includes late discovery, anchor removal, restart, acknowledge
 A revised paired fixture interleaves four hosts in the candidate window. The dominant host supplies 70% of indexed pages. Grades give independent hosts 3 and the dominant host 2 to model preference for diverse relevant sources. With enrichment, quality controls increased NDCG@10 from 0.542 to 0.732. Both configurations reached four hosts, with the dominant host's contribution reduced by the limit. The enriched index used 74,729 bytes versus 65,436 bytes without enrichment. Paired query p95 was 2.334 ms with controls disabled and 2.372 ms enabled. The 200 reachable candidates collapsed to 100 distinct groups and anchor retrieval found 100 destinations.
 
 The held-out corpus command now fails below 0.95 NDCG@10, below full recall or on any zero-result query. The tuning evergreen query remains an explicit exception with 0.787 NDCG and 0.5 recall. All held-out checks passed. On the authority graph, the largest score difference against a 500-iteration reference was 0.00000025. On the single-site graph, distinct host weighting increased menu score from 0.685 to 0.798, so production weighting defaults remain unchanged. All graph configurations retained judged NDCG 1.000 on the multi-site graph.
+
+## Intent ranking comparison
+
+On 2 January 2027 the `--quality` command compared fixed and [intent-aware weights](authority-and-freshness-reranking.md#query-intent-and-update-dates) with identical quality controls and caching disabled. Both runs produced the same relevance metrics.
+
+| Split and group | NDCG@10 (both) | Recall@10 (both) | Fixed p95 (ms) | Adaptive p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Tuning navigational | 1.000 | 1.000 | 5.337 | 6.384 |
+| Held-out navigational | 1.000 | 1.000 | 5.945 | 3.753 |
+| Tuning evergreen | 0.787 | 0.500 | 6.225 | 2.929 |
+| Held-out evergreen | 1.000 | 1.000 | 8.400 | 3.252 |
+| Tuning time-sensitive | 1.000 | 1.000 | 2.262 | 1.662 |
+| Held-out time-sensitive | 0.974 | 1.000 | 7.082 | 3.553 |
+
+All queries returned results. Only “latest crawl failures” triggered a profile. The other five fell back to configured weights. Equal dates and zero authority prevent this corpus from demonstrating a ranking gain. Each row covers one query with 30 timed repetitions, so run order and warm-up can affect latency.

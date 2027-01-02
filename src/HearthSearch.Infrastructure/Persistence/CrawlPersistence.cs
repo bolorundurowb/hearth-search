@@ -52,10 +52,11 @@ internal sealed partial class CrawlFrontierStorage
                 ? page.CanonicalUrl : lease.Url;
             string id = Guid.NewGuid().ToString("N");
             long version = 0;
+            long updatedAt = now;
             string? hash = null;
             string? metadata = null;
             string? title = null;
-            Read(connection, "SELECT id, version, content_hash, metadata, title FROM documents WHERE canonical_url = $url",
+            Read(connection, "SELECT id, version, content_hash, metadata, title, updated_at FROM documents WHERE canonical_url = $url",
                 row =>
                 {
                     id = row.GetString(0);
@@ -63,14 +64,16 @@ internal sealed partial class CrawlFrontierStorage
                     hash = row.GetString(2);
                     metadata = row.IsDBNull(3) ? null : row.GetString(3);
                     title = row.GetString(4);
+                    updatedAt = row.GetInt64(5);
                 }, ("$url", url.AbsoluteUri));
 
             var details = JsonSerializer.Serialize(new PageMetadata(page.Headings.ToArray(), page.Language,
                 result.ETag, result.LastModified, page.Description, page.FaviconUrl, page.SimHash,
                 Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(page.Media)))));
-            if (hash != page.ContentHash || title != page.Title || metadata != details)
+            bool contentChanged = hash != page.ContentHash || title != page.Title;
+            if (contentChanged || metadata != details)
                 DocumentStorage.WriteDocument(connection, new StoredDocument(id, url.AbsoluteUri, url.IdnHost,
-                    page.Title, page.Text, page.ContentHash, version + 1, now, now), token);
+                    page.Title, page.Text, page.ContentHash, version + 1, now, contentChanged ? now : updatedAt), token);
             Change(connection, "UPDATE documents SET metadata = $data, fetched_at = $now WHERE id = $id",
                 ("$data", details), ("$now", now), ("$id", id));
             Change(connection, "UPDATE crawl_activity SET first_document = $id WHERE job_id = $job AND first_document IS NULL",

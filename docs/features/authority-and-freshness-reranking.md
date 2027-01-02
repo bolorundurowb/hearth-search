@@ -42,3 +42,20 @@ The combined score is the weighted average of the three normalized signals. Ties
 - Existing `SearchServiceTests` relevance judgements (NDCG@10 >= 0.95) continue to pass with the default weights.
 
 See [Search quality and relevance evaluation](search-quality.md) for experimental host-aware weighting and measured initial results.
+
+## Query intent and update dates
+
+[Issue 80](https://github.com/bolorundurowb/hearth-search/issues/80) enables local intent ranking by default. Set `Search:IntentRankingEnabled` to `false` and restart to restore fixed weights. The reranker checks positive, unquoted words once per web query. Matching uses the parser's invariant lower case and exact English words. Repeated signals count once. Filters, exclusions and quoted phrases contribute no signals.
+
+| Intent | Words | Adjustment | Default authority / freshness |
+| --- | --- | --- | --- |
+| Time-sensitive | latest, today, breaking, recent, news | Move half of authority to freshness | 0.10 / 0.20 |
+| Navigational | login, homepage, official, portal | Move three quarters of freshness to authority | 0.275 / 0.025 |
+| Evergreen | definition, history, tutorial, guide, reference | Move half of freshness to authority | 0.25 / 0.05 |
+| Uncertain | No match or multiple groups | Keep configured weights | 0.20 / 0.10 |
+
+The text weight and decay half-life stay fixed. A zero authority or freshness weight disables transfers. These heuristics can miss implicit intent or misread names. The normalised query already determines the signals. Cached scores remain fixed until expiry, eviction or a generation change.
+
+For crawled pages, `updated_at` records first observation or the last observed change to the title or content hash. A 304, an identical fetch or a metadata-only change advances `fetched_at` without renewing freshness. Metadata can still trigger reindexing. HTTP validators do not establish publication dates. Imported documents use their supplied update time. Missing and non-positive dates earn zero freshness. Future dates have zero age. Existing timestamps are retained without a backfill.
+
+`SearchServiceTests` checks the three profiles, conflicting and absent signals, exclusions, missing dates, cache reuse and ordering. `CrawlFrontierTests` checks validator-only and content changes. See the [fixed-weight comparison](search-quality.md#intent-ranking-comparison).

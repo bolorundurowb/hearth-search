@@ -45,6 +45,8 @@ public sealed class SearchOptions : IValidatableOptions
     /// </summary>
     public int SuggestionPageLimit { get; set; } = 20_000;
 
+    public bool IntentRankingEnabled { get; set; } = true;
+
     /// <summary>
     /// Maximum number of cached responses. Zero disables caching.
     /// </summary>
