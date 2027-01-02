@@ -18,7 +18,7 @@ public static class BrowserEndpoints
     public sealed record CrawlInput(string Seed, int MaximumPages = 100, int MaximumDepth = 3,
         int? IntervalHours = null, bool IncludeSubdomains = false, string[]? Exclusions = null,
         DateTimeOffset? NextVisit = null, string? Sample = null, bool AllowExternal = false,
-        string[]? ExcludedHosts = null);
+        string[]? ExcludedHosts = null, string[]? Seeds = null);
     public sealed record IndexInput(string Action);
     public sealed record ClickInput(int Rank);
 
@@ -114,9 +114,11 @@ public static class BrowserEndpoints
         admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, ICrawlFrontier frontier,
             IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
         {
-            if (CrawlManagementEndpoints.Definition(input, normalizer) is not { } definition ||
-                !(await validator.ValidateAsync(definition.Seeds[0], token)).IsAllowed)
+            if (CrawlManagementEndpoints.Definition(input, normalizer) is not { } definition)
                 return Results.BadRequest();
+            foreach (var seed in definition.Seeds)
+                if (!(await validator.ValidateAsync(seed, token)).IsAllowed)
+                    return Results.BadRequest();
             string id = Guid.NewGuid().ToString("N");
             var job = await frontier.CreateJobAsync(id, definition, token);
             if (job.Id != id) return Results.Ok(job);

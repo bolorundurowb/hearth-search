@@ -74,6 +74,7 @@ All endpoints need the administration token. Responses are not cached.
 ```json
 {
   "seed": "https://example.org/",
+  "seeds": ["https://example.org/docs", "https://other.test/"],
   "maximumPages": 100,
   "maximumDepth": 3,
   "intervalHours": 24,
@@ -85,7 +86,7 @@ All endpoints need the administration token. Responses are not cached.
 }
 ```
 
-Only `seed` is required. Without `intervalHours`, the job uses `Crawling:RefreshInterval`. Set `allowExternal` to `true` to follow eligible public links onto other hosts. `excludedHosts` refuses those hosts and their subdomains, including after redirects. Existing jobs keep the scope stored when they were created. Schedule edits keep that stored external-host setting.
+Only `seed` is required. `seeds` may add more starting URLs, up to 32 in total. Duplicate seeds are ignored. Without `intervalHours`, the job uses `Crawling:RefreshInterval`. Set `allowExternal` to `true` to follow eligible public links onto other hosts. `excludedHosts` refuses those hosts and their subdomains, including after redirects. Existing jobs keep the scope stored when they were created. Schedule edits keep that stored external-host setting.
 
 ## Stored data
 

@@ -35,10 +35,14 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
             if (definition.Scope.IntervalHours != null)
             {
                 string? owner = null;
-                Read(connection, """
-                    SELECT j.id FROM crawl_frontier f JOIN crawl_jobs j ON f.job_id = j.id
-                    WHERE f.url = $url AND j.status IN ('running','paused')
-                    """, row => owner = row.GetString(0), ("$url", definition.Seeds[0].AbsoluteUri));
+                foreach (var seed in definition.Seeds)
+                {
+                    Read(connection, """
+                        SELECT j.id FROM crawl_frontier f JOIN crawl_jobs j ON f.job_id = j.id
+                        WHERE f.url = $url AND j.status IN ('running','paused')
+                        """, row => owner = row.GetString(0), ("$url", seed.AbsoluteUri));
+                    if (owner != null) break;
+                }
                 if (owner != null) return ReadJob(connection, owner)!;
             }
             DatabaseConnection.Execute(connection, """

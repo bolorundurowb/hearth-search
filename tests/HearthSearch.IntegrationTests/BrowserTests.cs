@@ -72,6 +72,23 @@ public sealed class BrowserTests
         var openJob = await open.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(token);
         Ensure.Must(siteJob.GetProperty("definition").GetProperty("scope").GetProperty("allowExternal").GetBoolean()).BeFalse();
         Ensure.Must(openJob.GetProperty("definition").GetProperty("scope").GetProperty("allowExternal").GetBoolean()).BeTrue();
+
+        var many = await client.PostAsJsonAsync("crawl", new
+        {
+            seed = "http://127.0.0.1/a",
+            seeds = new[] { "http://127.0.0.1/a", "http://127.0.0.1/b", "ftp://127.0.0.1/c" },
+            allowExternal = true, maximumPages = 4, maximumDepth = 1
+        }, token);
+        Ensure.Must(many.StatusCode).Be(HttpStatusCode.BadRequest);
+        var created = await client.PostAsJsonAsync("crawl", new
+        {
+            seed = "http://127.0.0.1/a",
+            seeds = new[] { "http://127.0.0.1/b", "http://127.0.0.1/a" },
+            allowExternal = true, maximumPages = 4, maximumDepth = 1
+        }, token);
+        Ensure.Must(created.StatusCode).Be(HttpStatusCode.Accepted);
+        var job = await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(token);
+        Ensure.Must(job.GetProperty("definition").GetProperty("seeds").GetArrayLength()).Be(2);
         await app.StopAsync(token);
     }
 
