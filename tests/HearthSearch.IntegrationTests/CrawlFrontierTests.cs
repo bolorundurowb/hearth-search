@@ -158,6 +158,27 @@ public sealed class CrawlFrontierTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenWebJobsEnqueuePublicLinksAndKeepSiteScopedJobsOnTheSeedHost()
+    {
+        await using var frontier = OpenFrontier();
+        var extractor = new AngleSharpPageExtractor(new UrlNormalizer());
+        await frontier.CreateJobAsync("open", new CrawlJobDefinition([new Uri("https://a.test/")],
+            new CrawlScope(["a.test"], AllowExternal: true), new CrawlLimits(10, 2)), Token);
+
+        var openSeed = (await frontier.LeaseAsync(1, Token)).RequireSingle();
+        var openPage = await extractor.ExtractAsync(openSeed.Url, "<a href='https://other.test/page'>Elsewhere</a>", Token);
+        Ensure.Must(await frontier.SaveAsync(openSeed, new(FetchOutcome.Ok, openSeed.Url), openPage, Token)).BeTrue();
+        Ensure.Must((await frontier.LeaseAsync(1, Token)).RequireSingle().Url).Be(new Uri("https://other.test/page"));
+
+        await frontier.CreateJobAsync("site", Job("https://b.test/"), Token);
+        var siteSeed = (await frontier.LeaseAsync(1, Token)).RequireSingle();
+        Ensure.Must(siteSeed.JobId).Be("site");
+        var sitePage = await extractor.ExtractAsync(siteSeed.Url, "<a href='https://other.test/again'>Elsewhere</a>", Token);
+        Ensure.Must(await frontier.SaveAsync(siteSeed, new(FetchOutcome.Ok, siteSeed.Url), sitePage, Token)).BeTrue();
+        Ensure.Must(await frontier.LeaseAsync(1, Token)).BeEmpty();
+    }
+
+    [Fact]
     public async Task ConcurrentFrontiersDoNotExceedThePageLimitOrShareLeases()
     {
         await using var first = OpenFrontier();
