@@ -7,7 +7,7 @@ Operators use the administration page to make an empty instance searchable, chec
 1. Set `Browser__AdminToken` to a random secret of at least 32 characters and restart the service. Use HTTPS. See the [operations guide](../operations.md).
 2. Open **Administration** from the page header and [connect](../design/administration/connect.png) with the token. The setup instructions appear only when no token is configured.
 3. Select **Set up first crawl** on the [overview](../design/administration/setup.png). The button is available when the instance is ready.
-4. [Enter the starting URL](../design/administration/add-site.png), how often to repeat the crawl and when to start. Open **Crawl limits and scope** to set a small page limit, include subdomains or exclude paths. Use **Preview match** to test a URL against the scope.
+4. [Enter the starting URL](../design/administration/add-site.png), how often to repeat the crawl and when to start. You can add more starting URLs. Open **Crawl limits and scope** to set a page limit, follow the public web or stay on the seed host, and exclude paths or hosts. Use **Preview match** to test a URL against the scope. A public-web crawl follows eligible links onto other hosts until the page limit is reached. One instance cannot copy the entire internet.
 5. Follow the [job](../design/administration/progress.png) until it reports **First page searchable**.
 
 You can skip setup and resume it later. If a job already exists, resuming opens it. Adding a URL that belongs to a running or paused job also opens that job, and the page explains that the new settings were not applied.
@@ -44,7 +44,7 @@ Successful pages return to the queue for their next visit, so a recurring job st
 | --- | --- |
 | Repeat interval | 1 to 8,760 hours. A new interval applies after each page's next visit. |
 | Next visit | Moves queued pages to this time, except pages waiting to retry. Leave it blank to keep the current times. |
-| Scope | The seed host, with or without its subdomains. |
+| Scope | Public web, the seed host, or the seed host and its subdomains. New jobs default to the public web. |
 | Excluded paths | Up to 32 case-sensitive path prefixes. The seed must stay in scope. |
 
 Saving a schedule applies the exclusions to queued pages and to visits in progress. The result of an excluded visit in progress is discarded. Removing an exclusion returns its pages to the queue. Excluded pages still count towards the page limit. Pages that are already indexed remain searchable.

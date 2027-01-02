@@ -149,7 +149,7 @@
       </section>
       <section>
         <div class="line"><h2>{{ t('Site schedule') }}</h2>
-          @if (job.status < 2 && job.definition.seeds.length === 1) {
+          @if (job.status < 2) {
             <button (click)="edit(job)" [disabled]="busy()">{{ t('Edit schedule') }}</button>
           }
         </div>
@@ -157,9 +157,10 @@
           <dt>{{ t('Last success') }}</dt><dd>{{ d.visits === 0 ? t('None') : when(d.lastVisit) }}</dd>
           <dt>{{ t('Next due') }}</dt><dd>{{ d.nextVisit == null ? t('None') : when(d.nextVisit) }} {{ t(job.status === 1 ? '(paused)' : '') }}</dd>
           <dt>{{ t('Repeat') }}</dt><dd>{{ job.definition.scope.intervalHours ? t('Every') + ' ' + interval(job.definition.scope.intervalHours) : t('Instance default') }}</dd>
-          <dt>{{ t('Scope') }}</dt><dd>{{ t(job.definition.scope.includeSubdomains ? 'Host and subdomains' : 'Seed host') }}</dd>
+          <dt>{{ t('Scope') }}</dt><dd>{{ t(job.definition.scope.allowExternal ? 'Public web' : job.definition.scope.includeSubdomains ? 'Host and subdomains' : 'Seed host') }}</dd>
           <dt>{{ t('Limits') }}</dt><dd>{{ job.definition.limits.maximumPages }} {{ t('pages') }} · {{ t('Depth') }} {{ job.definition.limits.maximumDepth }}</dd>
           <dt>{{ t('Excluded paths') }}</dt><dd>{{ job.definition.scope.excludedPaths.join(', ') || t('None') }}</dd>
+          <dt>{{ t('Excluded hosts') }}</dt><dd>{{ (job.definition.scope.excludedHosts || []).join(', ') || t('None') }}</dd>
         </dl>
       </section>
       <section>
@@ -174,8 +175,13 @@
     <section>
       <h2>{{ t(view) }}</h2>
       <p>{{ t('Only crawl sites you are authorised to index. Robots rules and host limits always apply.') }}</p>
+      <p>{{ t('A public-web crawl follows eligible links onto other hosts until the page limit is reached. One instance cannot copy the entire internet.') }}</p>
       <form (ngSubmit)="submit()" ngNativeValidate (input)="dirty = true; preview.set('')">
         <label>{{ t('Starting URL') }}<input type="url" name="seed" required maxlength="2048" placeholder="https://example.org/" [readonly]="!!editing" [(ngModel)]="form.seed" /></label>
+        @if (!editing) {
+          <label>{{ t('Additional starting URLs') }}<textarea name="seeds" rows="3" placeholder="https://example.org/docs" [(ngModel)]="form.seeds"></textarea></label>
+          <small>{{ t('One URL per line. Up to 32 starting URLs in total.') }}</small>
+        }
         <label>{{ t('Repeat') }}
           <select name="frequency" [ngModel]="custom ? 0 : form.intervalHours"
             (ngModelChange)="custom = !$event; form.intervalHours = $event || form.intervalHours">
@@ -209,11 +215,18 @@
         </div>
         <small>{{ t('Depth 0 visits the seed only. The page limit includes failed URLs.') }}</small>
         } @else { <p>{{ form.maximumPages }} {{ t('pages') }} · {{ t('Depth') }} {{ form.maximumDepth }}</p> }
-        <label>{{ t('Scope') }}<select name="scope" [(ngModel)]="form.includeSubdomains">
-          <option [ngValue]="false">{{ t('Seed host only') }}</option><option [ngValue]="true">{{ t('Host and subdomains') }}</option>
+        @if (!editing) {
+        <label>{{ t('Scope') }}<select name="scope" [ngModel]="form.allowExternal ? 'web' : form.includeSubdomains ? 'subdomains' : 'host'"
+          (ngModelChange)="form.allowExternal = $event === 'web'; form.includeSubdomains = $event === 'subdomains'">
+          <option value="web">{{ t('Public web') }}</option>
+          <option value="host">{{ t('Seed host only') }}</option>
+          <option value="subdomains">{{ t('Host and subdomains') }}</option>
         </select></label>
+        }
         <label>{{ t('Exclude path prefixes') }}<textarea name="paths" rows="3" placeholder="/private/&#10;/account/" [(ngModel)]="form.paths"></textarea></label>
         <small>{{ t('One case-sensitive prefix per line, starting with /. Up to 32 prefixes. Keep the seed in scope.') }}</small>
+        <label>{{ t('Exclude hosts') }}<textarea name="hosts" rows="3" placeholder="ads.example.net" [(ngModel)]="form.hosts"></textarea></label>
+        <small>{{ t('One host per line. Subdomains of an excluded host are also refused. Up to 32 hosts.') }}</small>
         <div class="filters">
           <label>{{ t('Test URL') }}<input name="sample" placeholder="https://example.org/private/" [(ngModel)]="form.sample" /></label>
           <button type="button" (click)="submit(true)" [disabled]="busy() || !form.sample">{{ t('Preview match') }}</button>
