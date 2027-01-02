@@ -87,4 +87,3 @@ For suspected vulnerabilities, use the [security policy](SECURITY.md) to report 
 ## Licence
 
 Hearth Search is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). Third-party components remain subject to their respective licences.
-
