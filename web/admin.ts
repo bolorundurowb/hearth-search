@@ -9,6 +9,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 let sessionToken = '';
 let expiry: ReturnType<typeof setTimeout>;
 
+interface DocumentInfo {
+  url: string; id: string; title: string; version: string; fetchedAt: number; updatedAt: number;
+}
+
 interface Report { id: string; category: string; created: number; url: string; comment: string; resolved: boolean }
 interface Failure { jobId: string; occurred: number; host: string; reason: string }
 interface Summary { id: string; site: string; state: string; started?: number; visits?: number; lastVisit?: number; nextVisit?: number }
@@ -21,7 +25,7 @@ interface Overview {
   documents: number;
   active: number;
   ready: boolean;
-  index: { pending: number; generation: number; checkpoint: number; failures: number; rebuilding: boolean };
+  index: { pending: number; generation: number; checkpoint: number; scanned: number; stale: number; failures: number; rebuilding: boolean };
 }
 interface Job {
   id: string;
@@ -174,6 +178,8 @@ export class Admin implements OnDestroy {
   private get headers() { return { Authorization: 'Bearer ' + this.token }; }
 
   disconnect() {
+    this.documentUrl = '';
+    this.inspected.set(null);
     this.read?.unsubscribe();
     this.write?.unsubscribe();
     sessionToken = '';
@@ -241,6 +247,8 @@ export class Admin implements OnDestroy {
     if (!this.canLeave()) return;
     this.dirty = this.menu = false;
     this.view = view;
+    this.documentUrl = '';
+    this.inspected.set(null);
     window.scrollTo(0,0);
     if (view !== 'Edit schedule') {
       const queryParams = view === 'Job details' ? {site: this.selected} : {view};
@@ -338,6 +346,26 @@ export class Admin implements OnDestroy {
     }
   }
 
+  documentUrl = '';
+  inspected = signal<DocumentInfo | null>(null);
+
+  inspectDocument() {
+    this.inspected.set(null);
+    this.send<DocumentInfo>('POST', '/index/inspect', { url: this.documentUrl }, data => {
+      this.inspected.set(data);
+    });
+  }
+
+  removeDocument(page: DocumentInfo) {
+    if (!confirm(t('Remove this stored page and its media from search?') + '\n' + page.url)) return;
+    const { url, id, version } = page;
+    this.send('POST', '/index/remove', { url, id, version }, () => {
+      this.inspected.set(null);
+      this.message.set('Page removed. Search results will update after indexing.');
+      this.refresh();
+    });
+  }
+
   index(action: string) {
     if (action === 'rebuild' && !confirm(t('Rebuild all stored pages? Search stays available while the replacement index is built.'))) return;
     this.send('POST', '/index', { action }, () => {
@@ -360,6 +388,15 @@ export class Admin implements OnDestroy {
           if (error.status === 401) {
             this.disconnect();
             this.message.set('Access denied. Check the admin token.');
+          } else if (path.startsWith('/index/')) {
+            this.inspected.set(null);
+            this.message.set(error.status === 404 ? 'No stored page matches this URL.'
+              : error.status === 409 ? 'The page changed or was removed. Inspect the URL again.'
+              : error.status === 400 ? 'Enter an HTTP or HTTPS URL without credentials.'
+              : 'Request failed. Inspect the URL again to check the stored page.');
+          } else if (path === '/index' && error.status === 409) {
+            this.message.set('A rebuild is already queued or running. Wait for it to finish.');
+            this.refresh();
           } else if (error.status === 409) {
             this.message.set('The state changed. Check the latest status before trying again.');
             this.refresh();

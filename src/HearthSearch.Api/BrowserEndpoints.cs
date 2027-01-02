@@ -6,6 +6,7 @@ using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Crawling;
 using HearthSearch.Core.Diagnostics;
 using HearthSearch.Core.Search;
+using HearthSearch.Core.Persistence;
 using HearthSearch.Crawling;
 using HearthSearch.Search;
 using Microsoft.AspNetCore.Http;
@@ -19,8 +20,15 @@ public static class BrowserEndpoints
         int? IntervalHours = null, bool IncludeSubdomains = false, string[]? Exclusions = null,
         DateTimeOffset? NextVisit = null, string? Sample = null, bool AllowExternal = false,
         string[]? ExcludedHosts = null, string[]? Seeds = null);
+    public sealed record LookupInput(string Url);
+    public sealed record RemovalInput(string Url, string Id, long Version);
     public sealed record IndexInput(string Action);
     public sealed record ClickInput(int Rank);
+
+    private static string? DocumentUrl(string? value, IUrlNormalizer normalizer) =>
+        value is { Length: > 0 and <= 2048 } && Uri.TryCreate(value, UriKind.Absolute, out var raw) &&
+        raw.UserInfo.Length == 0 && normalizer.Normalize(value) is { AbsoluteUri.Length: <= 2048 } url
+            ? url.AbsoluteUri : null;
 
     public static void MapBrowser(this WebApplication app)
     {
@@ -128,6 +136,26 @@ public static class BrowserEndpoints
             await frontier.GetJobAsync(id, token) is { } job ? Results.Ok(job) : Results.NotFound());
         admin.MapPost("/crawl/{id}/cancel", async Task<IResult> (string id, ICrawlFrontier frontier, CancellationToken token) =>
             await frontier.CancelJobAsync(id, token) ? Results.NoContent() : Results.Conflict());
+        admin.MapPost("/index/inspect", async Task<IResult> (LookupInput input, IUrlNormalizer normalizer,
+            IAsyncDocumentStorage storage, CancellationToken token) =>
+        {
+            if (DocumentUrl(input.Url, normalizer) is not { } url) return Results.BadRequest();
+            var document = await storage.InspectAsync(url, token);
+            if (document == null) return Results.NotFound();
+            var title = string.Concat(document.Title.Where(c => !char.IsControl(c) &&
+                char.GetUnicodeCategory(c) != UnicodeCategory.Format && c is not ('<' or '>')));
+            return Results.Ok(new { url, document.Id, title, version = document.Version.ToString(CultureInfo.InvariantCulture),
+                document.FetchedAt, document.UpdatedAt });
+        });
+        admin.MapPost("/index/remove", async Task<IResult> (RemovalInput input, IUrlNormalizer normalizer,
+            IAsyncDocumentStorage storage, IndexWorker worker, CancellationToken token) =>
+        {
+            if (DocumentUrl(input.Url, normalizer) is not { } url || input.Id is not { Length: > 0 and <= 256 } ||
+                input.Version < 1 || input.Version == long.MaxValue) return Results.BadRequest();
+            if (!await storage.RemoveAsync(url, input.Id, input.Version, token)) return Results.Conflict();
+            worker.RequestRefresh();
+            return Results.Accepted("/api/index/status");
+        });
         admin.MapPost("/index", async Task<IResult> (IndexInput input, IndexWorker worker, LuceneSearcherSource index, CancellationToken token) =>
         {
             if (input.Action == "refresh") worker.RequestRefresh();

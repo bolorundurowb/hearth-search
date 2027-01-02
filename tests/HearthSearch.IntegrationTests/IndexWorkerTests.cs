@@ -13,6 +13,50 @@ namespace HearthSearch.IntegrationTests;
 public sealed class IndexWorkerTests
 {
     [Fact]
+    public async Task ConfirmedRemovalSurvivesReplayAndRebuild()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var database = new DatabaseOptions { Path = Path.Combine(directory.FullName, "test.db") };
+            SchemaMigrator.Migrate(database.Path, token);
+            await using var storage = new AsyncDocumentStorage(database);
+            var page = new StoredDocument("a", "https://a.test/", "a.test", "title", "body", "hash", 2, 1, 1);
+            var target = page with { Id = "b", CanonicalUrl = "https://b.test/" };
+            await storage.UpsertBatchAsync([page, target], token);
+            using (var connection = DatabaseConnection.Open(database.Path))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    INSERT INTO links(source_document_id, destination_url, anchor_text)
+                    VALUES ('a', 'https://b.test/', 'reference')
+                    """;
+                command.ExecuteNonQuery();
+            }
+            var summary = await storage.InspectAsync(page.CanonicalUrl, token);
+            Ensure.Must(summary!.Version).Be(2L);
+            Ensure.Must(await storage.RemoveAsync(page.CanonicalUrl, page.Id, 1, token)).BeFalse();
+            Ensure.Must(await storage.RemoveAsync(page.CanonicalUrl, "other", 2, token)).BeFalse();
+            Ensure.Must(await storage.RemoveAsync(page.CanonicalUrl, page.Id, 2, token)).BeTrue();
+            Ensure.Must(await storage.RemoveAsync(page.CanonicalUrl, page.Id, 2, token)).BeFalse();
+            Ensure.Must((object?)await storage.InspectAsync(page.CanonicalUrl, token)).BeNull();
+            await using var outbox = new IndexOutbox(database);
+            var changes = (await outbox.ReadAsync(token)).Changes;
+            var deletion = changes.Single(change => !change.Stale && change.Id == "a");
+            Ensure.Must((object?)deletion.Document).BeNull();
+            Ensure.Must(changes.Single(change => !change.Stale && change.Id == "b").Document!.Version).Be(3L);
+            await outbox.AcknowledgeAsync([.. changes.Select(change => change.Sequence)], token);
+            var rebuilt = await outbox.ScanAsync("", await outbox.LastIdAsync(token), token);
+            Ensure.Must(rebuilt.RequireSingle().Id).Be("b");
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task ReplayIncludesWritesBehindScanCursorAndStopsAtWatermark()
     {
         var token = TestContext.Current.CancellationToken;

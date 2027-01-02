@@ -556,6 +556,9 @@ for (const colorScheme of ['light', 'dark'])
       await check('site schedule');
       if (width === 360 && colorScheme === 'dark') await shot(page, 'mobile-schedule');
       await click(page, 'Search index');
+      await page.getByLabel('Document URL').fill(seed);
+      await click(page, 'Inspect URL');
+      await page.getByText('Canonical URL').waitFor();
       await check('index health');
       await click(page,'Settings');
       await page.locator('summary').first().click();
@@ -564,3 +567,35 @@ for (const colorScheme of ['light', 'dark'])
       await page.getByText('database',{exact:true}).click();
       await check('system');
     });
+
+test('operators inspect and confirm removal by keyboard', async t => {
+  const url = seed + 'guide-1';
+  const post = (action, data, authorised = true) => fetch(address + '/api/index/' + action, {
+    method: 'POST', body: JSON.stringify(data),
+    headers: { 'Content-Type': 'application/json', ...(authorised ? { Authorization: 'Bearer ' + token } : {}) },
+  });
+  assert.equal((await post('inspect', { url }, false)).status, 401);
+  assert.equal((await post('inspect', { url: 'https://user:pass@example.org/' })).status, 400);
+  const response = await post('inspect', { url });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const data = await response.json();
+  assert.equal('body' in data, false);
+  assert.equal((await post('remove', data, false)).status, 401);
+  assert.equal((await post('remove', { ...data, id: 'changed' })).status, 409);
+  const page = await open(t, '/#/admin?view=Search%20index');
+  await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
+  const input = page.getByLabel('Document URL');
+  await input.fill(url);
+  await input.press('Enter');
+  const remove = page.getByRole('button', { name: 'Remove page', exact: true });
+  page.once('dialog', dialog => dialog.dismiss());
+  await remove.press('Enter');
+  assert.equal((await post('inspect', { url })).status, 200);
+  page.once('dialog', dialog => dialog.accept());
+  await remove.press('Enter');
+  await page.getByText(/Page removed/).waitFor();
+  assert.equal((await post('inspect', { url })).status, 404);
+  assert.equal((await post('remove', data)).status, 409);
+});
