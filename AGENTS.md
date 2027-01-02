@@ -25,6 +25,7 @@
 - Use concise imperative pull request titles describing the outcome. Use the [pull request template](.github/pull_request_template.md) to record motivation, issue links, changes, verification results and documentation or operational impact.
 - Link work to its issue when practical. Keep acceptance criteria and documentation current.
 - Keep authorship and attribution metadata accurate and limited to authorised references. Review branch names, commit messages, trailers, pull requests, documentation and comments before publication.
+- Never mention AI assistants, their vendors or their tools in branch names, worktree names, commit messages, trailers, pull requests, issues, code comments or documentation. Do not add AI co-author trailers or "generated with" lines, even when a tool adds them by default.
 
 ## Documentation
 
