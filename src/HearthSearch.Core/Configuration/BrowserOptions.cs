@@ -7,6 +7,12 @@ public sealed class BrowserOptions : IValidatableOptions
     public bool RequireSignIn { get; set; }
     public BrowserUser[] Users { get; set; } = [];
     public bool HasOperator => AdminToken != null || Users.Any(user => user.Role == "operator");
+
+    public int AuditRetentionDays { get; set; } = 30;
+    public int CrawlFailureThreshold { get; set; } = 5;
+    public int IndexLagThreshold { get; set; } = 1000;
+    public int RebuildFailureThreshold { get; set; } = 1;
+
     public string? AdminToken { get; set; }
     public bool ClickMetrics { get; set; }
 
@@ -28,6 +34,9 @@ public sealed class BrowserOptions : IValidatableOptions
 
     public IEnumerable<string> Validate()
     {
+        if (AuditRetentionDays is < 1 or > 365 || CrawlFailureThreshold is < 1 or > 1000 ||
+            IndexLagThreshold is < 1 or > 100000 || RebuildFailureThreshold is < 1 or > 100)
+            yield return "Use 1–365 audit days, 1–1000 crawl failures, 1–100000 pending changes and 1–100 rebuild failures.";
         if (AdminToken != null && (AdminToken.Trim().Length < 32 || AdminToken.Trim() != AdminToken))
             yield return "Browser:AdminToken must have at least 32 characters without surrounding whitespace.";
         if (Users.Length > 256 || Users.Select(user => user.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Users.Length ||

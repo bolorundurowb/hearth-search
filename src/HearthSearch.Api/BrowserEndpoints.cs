@@ -52,6 +52,7 @@ public static class BrowserEndpoints
         var sessions = app.Services.GetRequiredService<BrowserSessions>();
         var api = app.MapGroup("/api").AddEndpointFilter(sessions.Search);
         var admin = app.MapGroup("/api").AddEndpointFilter(sessions.Operator);
+        app.Services.GetRequiredService<OperatorMonitor>().Map(admin);
         sessions.Map(app, admin, source);
         api.MapGet("/settings", (HttpContext context) =>
         {

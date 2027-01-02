@@ -8,6 +8,8 @@ The API enforces [search and operator permissions](features/access-control.md) o
 
 The [browser](features/web-frontend.md#search-preferences-and-privacy) stores preferences, saved items and optional history on the device. Forwarding consent lives only in the current search component. The [reports API](features/search-api.md#result-reports) uses a dedicated bounded Turso worker and the operator access filter for moderation. Reports have no effect on ranking or indexing.
 
+The [operator journal](features/operator-alerts.md) serialises alert transitions and audit writes on a dedicated bounded Turso worker. An operator filter records intent before dispatch and outcome afterwards. A background service samples the indexed failure history and outbox. The index worker reports rebuild results separately so a short failure between samples is visible.
+
 [Search analytics](features/search-analytics.md) counts searches in memory and saves daily totals through its own bounded Turso worker, so a search never waits for the database. Its recording interface accepts only durations and flags, which keeps queries and addresses out of storage.
 
 [Crawl administration](features/crawl-administration.md) stores each schedule in the scope of its crawl job. The same worker reads the optional `crawl_defaults` row for new jobs and replaces or removes it transactionally. The frontier worker makes schedule edits and records visits and failures, so these writes share a transaction with the queue changes they describe.

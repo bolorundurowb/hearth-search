@@ -66,6 +66,11 @@ public static class Program
         builder.Services.AddHostedService<CrawlWorker>();
         builder.Services.AddSingleton<IndexOutbox>(services =>
             new IndexOutbox(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
+        builder.Services.AddSingleton(services => new OperatorJournal(
+            services.GetRequiredService<IOptions<DatabaseOptions>>().Value,
+            services.GetRequiredService<IOptions<BrowserOptions>>().Value, services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<OperatorMonitor>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<OperatorMonitor>());
         builder.Services.AddSingleton<IndexWorker>();
         builder.Services.AddHostedService(services => services.GetRequiredService<IndexWorker>());
         builder.Services.AddSingleton<IAuthorityStorage>(services => new AuthorityStorage(

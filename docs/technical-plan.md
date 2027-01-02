@@ -322,7 +322,7 @@ Phase 8a covers [first-run setup and crawl management](features/crawl-administra
 
 Phase 8b covers the [search experience](features/web-frontend.md#search-preferences-and-privacy). Keep personal search lists on the device, apply advanced filters before ranking and store optional result reports separately from search telemetry. The [reports API](features/search-api.md#result-reports) defines submission limits, access and expiry.
 
-Phase 9 covers administration and observability. [Search analytics](features/search-analytics.md) keeps opt-in daily totals of search volume, latency, zero-result searches and clicks without queries, addresses or visitor details.
+Phase 9 covers administration and observability. [Operator alerts and audit history](features/operator-alerts.md) record administrative outcomes and track acknowledgement and recovery of crawl and index incidents. [Search analytics](features/search-analytics.md) keeps opt-in daily totals of search volume, latency, zero-result searches and clicks without queries, addresses or visitor details.
 
 | Phase | Tasks and exit condition | Estimate |
 |---|---|---:|

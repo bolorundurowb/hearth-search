@@ -40,6 +40,12 @@ public sealed class BrowserTests
             Ensure.Must((await client.PostAsJsonAsync("click", new { rank = 1 }, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
             Ensure.Must((await client.PostAsJsonAsync("session", new { name, key = "wrong" }, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
             original = await SignIn(client);
+            Ensure.Must((await client.DeleteAsync("sessions/Other", token)).StatusCode).Be(HttpStatusCode.NoContent);
+            var log = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("operations", token);
+            var change = log.GetProperty("audit")[0];
+            Ensure.Must(change.GetProperty("actor").GetString()).Be(name);
+            Ensure.Must(change.GetProperty("action").GetString()).Be("Revoke sessions");
+            Ensure.Must(log.ToString().Contains(original) || log.ToString().Contains("Other")).BeFalse();
             Ensure.Must((await client.GetAsync("configuration", token)).StatusCode).Be(HttpStatusCode.OK);
             Ensure.Must((await client.GetStringAsync("configuration", token)).Contains(key)).BeFalse();
             await app.StopAsync(token);
@@ -56,6 +62,9 @@ public sealed class BrowserTests
         var page = new { url = "https://example.org/", id = "example", version = 1 };
         foreach (var path in new[] { "index/inspect", "index/remove" })
             Ensure.Must((await reader.PostAsJsonAsync(path, page, token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        Ensure.Must((await reader.GetAsync("operations", token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        Ensure.Must((await reader.PostAsync($"alerts/{Guid.NewGuid():N}/acknowledge", null, token)).StatusCode)
+            .Be(HttpStatusCode.Forbidden);
         Ensure.Must((await reader.DeleteAsync("sessions/Ada", token)).StatusCode).Be(HttpStatusCode.Forbidden);
         using var admin = new HttpClient { BaseAddress = reader.BaseAddress };
         admin.DefaultRequestHeaders.Authorization = new("Bearer", recovery);
