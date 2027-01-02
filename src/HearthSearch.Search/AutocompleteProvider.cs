@@ -11,14 +11,16 @@ internal sealed class AutocompleteProvider(Analyzer analyzer, SafeSearchPolicy s
     public const int MaximumSuggestions = 8;
     private const int MaximumTitleDocuments = 20;
     private const int MaximumTitleLength = 100;
-    private const int MaximumVocabularyTerms = 500;
+    private const int MaximumVocabularyCandidates = 1024;
+    private const int CorrectionFrequencyRatio = 10;
 
     private static readonly string[] TitleFields = [IndexFields.Title, IndexFields.Headings];
-    private static readonly string[] VocabularyFields = [.. TitleFields, IndexFields.Body];
+    internal static readonly string[] VocabularyFields = [.. TitleFields, IndexFields.Body];
     private static readonly HashSet<string> LoadedFields = [.. TitleFields];
 
     public IReadOnlyList<string> Suggest(
-        IndexSearcher searcher, string prefix, IReadOnlyList<string> history, bool safe, CancellationToken cancellationToken)
+        IndexSearcher searcher, SuggestionIndex? index, string prefix, IReadOnlyList<string> history, bool safe,
+        CancellationToken cancellationToken)
     {
         var suggestions = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { prefix.Trim() };
@@ -27,7 +29,7 @@ internal sealed class AutocompleteProvider(Analyzer analyzer, SafeSearchPolicy s
             AddAll(TitlesAndHeadings(searcher, prefix, safe));
         cancellationToken.ThrowIfCancellationRequested();
         if (suggestions.Count < MaximumSuggestions)
-            AddAll(VocabularyCompletions(searcher.IndexReader, prefix));
+            AddAll(VocabularyCompletions(searcher.IndexReader, index, prefix));
         return suggestions;
 
         void AddAll(IEnumerable<string> candidates)
@@ -77,7 +79,7 @@ internal sealed class AutocompleteProvider(Analyzer analyzer, SafeSearchPolicy s
             .ToArray();
     }
 
-    private IEnumerable<string> VocabularyCompletions(IndexReader reader, string prefix)
+    private IEnumerable<string> VocabularyCompletions(IndexReader reader, SuggestionIndex? index, string prefix)
     {
         int wordStart = prefix.Length;
         while (wordStart > 0 && char.IsLetterOrDigit(prefix[wordStart - 1]))
@@ -87,29 +89,48 @@ internal sealed class AutocompleteProvider(Analyzer analyzer, SafeSearchPolicy s
         if (word.Length == 0 || isOperatorValue)
             return [];
 
-        var documents = new Dictionary<string, int>(StringComparer.Ordinal);
-        var prefixBytes = new BytesRef(word);
-        foreach (string field in VocabularyFields)
+        var completions = index is null ? VocabularyScan.Complete(reader, VocabularyFields, word) : Ranked(index, word);
+        // Document frequencies include deleted pages until Lucene merges them away, and the index can be older than the reader.
+        return completions.Where(term => IsLive(reader, term)).Select(term => prefix[..wordStart] + term);
+    }
+
+    // Evaluated lazily: the caller stops as soon as it has enough permitted suggestions.
+    private static IEnumerable<string> Ranked(SuggestionIndex index, string word)
+    {
+        foreach (var completion in Widening(count => index.Complete(word, count)))
+            yield return completion.Term;
+
+        // Crawled text contains the same typing mistakes as queries, so an exact match does not prove the spelling.
+        // A correction must be much more frequent than anything the typed letters match.
+        int mostFrequent = index.Complete(word, 1) is [var best] ? best.Weight : 0;
+        foreach (var correction in Widening(count => index.CompleteFuzzy(word, count)))
         {
-            var terms = MultiFields.GetTerms(reader, field)?.GetEnumerator();
-            if (terms is null || terms.SeekCeil(prefixBytes) == TermsEnum.SeekStatus.END)
-                continue;
-
-            int scanned = 0;
-            do
-            {
-                if (!StringHelper.StartsWith(terms.Term, prefixBytes))
-                    break;
-                string term = terms.Term.Utf8ToString();
-                documents[term] = documents.GetValueOrDefault(term) + terms.DocFreq;
-            }
-            while (++scanned < MaximumVocabularyTerms && terms.MoveNext());
+            if (correction.Weight < (long)mostFrequent * CorrectionFrequencyRatio)
+                yield break;
+            yield return correction.Term;
         }
+    }
 
-        return documents
-            .OrderByDescending(term => term.Value)
-            .ThenBy(term => term.Key, StringComparer.Ordinal)
-            .Select(term => prefix[..wordStart] + term.Key);
+    // SafeSearch and deleted pages can reject the best candidates, so ask for more until enough are accepted.
+    private static IEnumerable<WeightedTerm> Widening(Func<int, IReadOnlyList<WeightedTerm>> complete)
+    {
+        int returned = 0;
+        for (int count = MaximumSuggestions * 2; count <= MaximumVocabularyCandidates; count *= 4)
+        {
+            var terms = complete(count);
+            for (; returned < terms.Count; returned++)
+                yield return terms[returned];
+            if (terms.Count < count)
+                yield break;
+        }
+    }
+
+    private static bool IsLive(IndexReader reader, string term)
+    {
+        var bytes = new BytesRef(term);
+        return reader.Leaves.Any(leaf => VocabularyFields.Any(field =>
+            leaf.AtomicReader.GetTerms(field)?.GetEnumerator() is { } terms && terms.SeekExact(bytes) &&
+            terms.Docs(leaf.AtomicReader.LiveDocs, null, DocsFlags.NONE).NextDoc() != DocIdSetIterator.NO_MORE_DOCS));
     }
 
     private static int WordPosition(string candidate, string text)

@@ -16,6 +16,12 @@ if (args is ["--quality"])
     return;
 }
 
+if (args is ["--suggestions"])
+{
+    SuggestionBenchmark.Run();
+    return;
+}
+
 if (args is ["--search"])
 {
     await SearchBenchmark.RunAsync();

@@ -36,6 +36,11 @@ public sealed class SearchOptions : IValidatableOptions
     public int MaximumConcurrentQueries { get; set; } = Environment.ProcessorCount;
 
     /// <summary>
+    /// Maximum number of distinct words kept in memory for autocomplete. The most frequent words are kept.
+    /// </summary>
+    public int SuggestionVocabularyLimit { get; set; } = 250_000;
+
+    /// <summary>
     /// Maximum number of cached responses. Zero disables caching.
     /// </summary>
     public int CacheCapacity { get; set; } = 1000;
@@ -109,6 +114,11 @@ public sealed class SearchOptions : IValidatableOptions
         if (MaximumConcurrentQueries < 1)
         {
             yield return "Search:MaximumConcurrentQueries must be at least 1.";
+        }
+
+        if (SuggestionVocabularyLimit < 1)
+        {
+            yield return "Search:SuggestionVocabularyLimit must be at least 1.";
         }
 
         if (CacheCapacity < 0)
