@@ -33,6 +33,8 @@ export function filtersOf(raw: Filters): Filters {
 export class Device {
   unavailable = signal(false);
   history = this.read('remember') === true;
+  // Recorded searches order suggestions only after a separate choice.
+  personal = this.history && this.read('personal') === true;
   shortcuts = this.read('keys') !== false;
   saved = this.entries('saved', 100);
   recent = this.entries('recent', 20);
@@ -55,6 +57,11 @@ export class Device {
   write(key: string, value: unknown) {
     try { localStorage.setItem('hearth.' + key, JSON.stringify(value)); }
     catch { this.unavailable.set(true); }
+  }
+
+  record(on: boolean) {
+    this.write('remember', this.history = on);
+    if (!on) this.write('personal', this.personal = false);
   }
 
   private entries(key: string, limit: number): Entry[] {

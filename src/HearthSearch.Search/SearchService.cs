@@ -64,7 +64,8 @@ public sealed class SearchService : ISearchService
         {
             phrases = new BackgroundIndex<PhraseIndex>("search.phrases.build", activity =>
             {
-                var built = PhraseIndex.Build(source, options.SuggestionPageLimit);
+                var built = PhraseIndex.Build(source, options.SuggestionPageLimit,
+                    new PopularityDecay(options.SuggestionHalfLifeDays, timeProvider.GetUtcNow()));
                 activity?.SetTag("search.phrases.count", built.Index.Count);
                 return built;
             });

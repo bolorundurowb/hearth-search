@@ -2,7 +2,7 @@
 
 Use `ISearchService` for web, image and video searches or autocomplete. Each request reads only the local Lucene index, so it needs neither a Turso query nor a call to an external provider.
 
-The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21), [22](https://github.com/bolorundurowb/hearth-search/issues/22), [77](https://github.com/bolorundurowb/hearth-search/issues/77) and [78](https://github.com/bolorundurowb/hearth-search/issues/78).
+The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21), [22](https://github.com/bolorundurowb/hearth-search/issues/22), [77](https://github.com/bolorundurowb/hearth-search/issues/77), [78](https://github.com/bolorundurowb/hearth-search/issues/78) and [87](https://github.com/bolorundurowb/hearth-search/issues/87).
 
 The [public HTTP endpoints](search-api.md) default to this local pipeline.
 
@@ -63,12 +63,13 @@ The trace activity `search.suggestions.build` records the duration, word count a
 After a complete word and a space, autocomplete suggests words that often follow it on indexed pages. While a word is being typed, words that fit the context come before general completions.
 
 - **Counts:** a background build counts the pages that contain each sequence of two or three words. Repetition within a page counts once, punctuation ends a sequence, and a sequence must occur on at least two pages.
-- **Ranking:** words that follow the last two typed words come first, ordered by page count. Words that follow only the last one fill the remaining places. An unseen context gives no next word.
+- **Ranking:** words that follow the last two typed words come first. Words that follow only the last one fill the remaining places. Each group is ordered by page count, weighted by recency. An unseen context gives no next word.
+- **Recency:** a page that changed today counts as one page. Its weight approaches 0.02 as it ages, and about half is lost in every `SuggestionHalfLifeDays`. The age comes from `updated_at`, the time when the crawler last stored changed content, which also drives [freshness](authority-and-freshness-reranking.md). The minimum weight keeps an index that has not changed for months in its page-count order. A page without a time has the minimum weight. Set `SuggestionHalfLifeDays` to zero to count every page equally.
 - **Operators:** `site:`, `filetype:`, exclusions and closed quotations end the context. An open quotation continues it.
 - **SafeSearch and deleted pages:** each suggested phrase must occur on at least one live page in the current snapshot. With SafeSearch on, that page must also be one that SafeSearch allows.
 - **Limits:** a build reads up to `SuggestionPageLimit` live pages and the first 20,000 characters of each text field. It counts at most 2,000,000 sequences at once, discarding the rarest, and keeps 500,000. Crawled pages have random identifiers, so the pages read are an even sample of the index.
 - **Refreshing:** builds follow the same schedule as the weighted suggestion index, including the rest of 20 times the build duration. Each batch of 200 pages uses its own snapshot, so a build does not hold up index replacement.
-- **Privacy:** only indexed text is counted. Queries never change the counts.
+- **Privacy:** only indexed text is counted. Queries never change the counts. The browser can [reorder suggestions](web-frontend.md#personalised-suggestions) by its own recent searches without sending them.
 
 The trace activity `search.phrases.build` records the duration and the number of retained sequences. Set `SuggestionPageLimit` to zero to turn off next-word suggestions.
 
@@ -103,6 +104,7 @@ While crawling publishes changes every second, cached responses are short-lived.
 | `MaximumConcurrentQueries` | Logical CPU count | Concurrent searches and suggestion lookups |
 | `SuggestionVocabularyLimit` | 250000 | Most frequent words kept in memory for autocomplete |
 | `SuggestionPageLimit` | 20000 | Pages read to learn which words follow each other; 0 disables next-word suggestions |
+| `SuggestionHalfLifeDays` | 30 | Days after which a page counts about half as much towards next-word suggestions; 0 counts every page equally |
 | `CacheCapacity` | 1000 | Cached responses; 0 disables caching |
 | `CacheDuration` | 5 minutes | Maximum age of a cached response |
 | `DefaultSafeSearch` | true | SafeSearch for searches that do not specify a setting |
@@ -186,6 +188,50 @@ Cost was measured on Windows x64, .NET 10.0.16 and 20 logical processors, with 1
 | Two words and a space | 0.983 / 1.745 ms | 1.104 / 2.566 ms |
 | Two words and a partial word | 0.758 / 1.467 ms | 1.050 / 1.571 ms |
 
+### Recency and personalisation
+
+```sh
+dotnet run --project tests/HearthSearch.Benchmarks -c Release --no-build --no-restore -- --recency people.json
+node web/tests/suggestion-ranking.mjs people.json
+```
+
+Results on 2 January 2027, Windows x64, .NET 10.0.16, Node.js 26.13.0 and 20 logical processors. The quality test uses five random corpora of 10,000 synthetic pages dated evenly over three years. Each typed word has 12 steady continuations. In three of the four groups, an extra word takes half of the mentions for a limited time. Each figure is the share of current mentions covered by the first three suggestions, relative to the best possible three.
+
+| Page weighting | Evergreen | Trending for 21 days | Faded 300 days ago | Ten-day burst, ended 30 days ago | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Static | 99.7% | 39.7% | 81.8% | 99.6% | 80.2% |
+| 14-day half-life, minimum 0.02 | 96.8% | 91.1% | 89.6% | 96.9% | 93.6% |
+| 30-day half-life, no minimum | 94.1% | 93.6% | 95.0% | 92.7% | 93.8% |
+| **30-day half-life, minimum 0.02** | 97.3% | 81.3% | 96.8% | 97.3% | 93.2% |
+| 30-day half-life, minimum 0.25 | 99.5% | 39.7% | 81.8% | 99.5% | 80.1% |
+| 90-day half-life, minimum 0.02 | 98.7% | 46.1% | 98.1% | 98.8% | 85.4% |
+
+Recency moves trending words into the first three but rarely to first place: the first suggestion covered 32.6% for the trending group, against 32.2% with static counts. The evergreen group lost 2.4 percentage points in the first three and 1.0 in first place. The 30-day setting with a minimum was chosen because it loses less on evergreen phrases than the variants with a similar mean, and because it still ranks an index that has stopped changing.
+
+With 10,000 synthetic documents of about 300 words, recency did not measurably change the cost.
+
+| Measure | Static | Decayed |
+| --- | ---: | ---: |
+| Median phrase build | 1,420 ms | 1,395 ms |
+| Two words and a space, p50 / p95 | 1.208 / 2.654 ms | 1.224 / 2.722 ms |
+| Two words and a partial word, p50 / p95 | 0.787 / 1.397 ms | 0.792 / 1.385 ms |
+
+Word completions still use static page counts. A prototype that applied recency to them had to read every posting in the index, which raised the word build from 80 to 260 ms at this size and has no fixed limit. It would also let a typing mistake on a few new pages outweigh the correct spelling on many older ones, which the [correction rule](#weighted-suggestion-index) depends on.
+
+The second command measures on-device ordering for 2,000 simulated searches. Each person has up to 20 recent searches. Half of the next searches repeat one of their ten habits, and half are drawn from everyone’s searches. A new user has no recent searches.
+
+| Person and next search | Order | Intended search first | In first three | Mean reciprocal rank |
+| --- | --- | ---: | ---: | ---: |
+| New user | Server or on-device | 44.2% | 78.3% | 0.617 |
+| Returning, repeated habit | Server | 44.4% | 78.0% | 0.616 |
+| Returning, repeated habit | On-device | 80.9% | 90.0% | 0.856 |
+| Returning, new search | Server | 44.0% | 78.6% | 0.618 |
+| Returning, new search | On-device | 43.8% | 78.8% | 0.617 |
+
+Ordering eight suggestions took 0.003 ms p95 for new users and 0.008 ms p95 for returning users. An earlier rule that matched any shared word reduced first-place accuracy for new searches by about 11 percentage points in the same simulation, so a recent search must contain the words already typed.
+
+All of these people and pages are simulated, because Hearth Search does not collect query logs. The figures compare methods and do not predict accuracy for real searches.
+
 ## Known limitations
 
 - Newly crawled pages become searchable after the [index worker](lucene-index-schema.md#incremental-indexing) applies the pending changes and refreshes the reader.
@@ -193,7 +239,10 @@ Cost was measured on Windows x64, .NET 10.0.16 and 20 logical processors, with 1
 - List-style snippets for procedural questions are not available because the index does not store page lists.
 - Subdomain filters examine every distinct host in the index, so their cost grows with the number of hosts.
 - Words from newly indexed pages reach autocomplete only after a later request has triggered a build and the build has finished.
-- Next-word counts treat all pages equally, so text repeated across one site, such as navigation, can rank highly.
+- Next-word counts do not consider which site a page is on, so text repeated across one site, such as navigation, can rank highly.
+- Pages that were all crawled for the first time together have the same age, so recency has no effect on them until some change or new pages arrive.
+- After a long pause in crawling, a few new pages can outweigh many old ones. Use a longer half-life or zero for an archive that rarely changes.
+- Weights are recalculated only when the index changes and a later request triggers a build.
 - Languages written without spaces between words do not get next-word suggestions.
 - Word frequencies include deleted pages until Lucene merges them away. This can affect the order of completions.
 - Words below the `SuggestionVocabularyLimit` cut-off are never completed once the first build has finished.

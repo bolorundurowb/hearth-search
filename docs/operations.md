@@ -96,6 +96,7 @@ Set values with environment variables such as `Indexing__Path=/data/index`, comm
 | `MaximumConcurrentQueries` | Processor count | Searches that run at the same time |
 | `SuggestionVocabularyLimit` | 250000 | Most frequent words kept in memory for autocomplete |
 | `SuggestionPageLimit` | 20000 | Pages read to learn which words follow each other. Use 0 to turn off next-word suggestions. |
+| `SuggestionHalfLifeDays` | 30 | Days after which a page counts about half as much towards next-word suggestions. Use 0 to count every page equally. |
 | `CacheCapacity` | 1000 | Responses kept in memory. Use 0 to turn off the cache. |
 | `CacheDuration` | 5 minutes | Longest time a response is kept |
 | `DefaultSafeSearch` | true | SafeSearch when a search does not specify a setting. Set to `false` to start with SafeSearch off; a visitor preference in the browser can still turn it on |

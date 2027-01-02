@@ -13,7 +13,7 @@ internal readonly record struct Continuation(string[] Context, string Word, int 
 
 /// <summary>
 /// An immutable table of the words that most often follow one or two other words. Entries are ordered by context and
-/// then by page count, so a lookup is a binary search.
+/// then by page weight, so a lookup is a binary search.
 /// </summary>
 internal sealed class PhraseIndex
 {
@@ -23,6 +23,7 @@ internal sealed class PhraseIndex
     private const int ContinuationsPerContext = 64;
 
     private static readonly HashSet<string> TextFields = [IndexFields.Title, IndexFields.Headings, IndexFields.Body];
+    private static readonly HashSet<string> LoadedFields = [.. TextFields, IndexFields.UpdatedAt];
 
     private readonly long[] contexts;
     private readonly int[] following;
@@ -47,7 +48,8 @@ internal sealed class PhraseIndex
     /// Counts phrases on a bounded sample of live pages. Crawled pages have random identifiers, so the first pages in
     /// identifier order are an even sample of the index.
     /// </summary>
-    public static (PhraseIndex Index, long Generation) Build(ISearcherSource source, int maximumPages)
+    public static (PhraseIndex Index, long Generation) Build(
+        ISearcherSource source, int maximumPages, PopularityDecay decay = default)
     {
         const int batchSize = 200;
         var counter = new PhraseCounter(source.Analyzer);
@@ -62,8 +64,8 @@ internal sealed class PhraseIndex
                 generation ??= current;
                 return ReadPages(searcher, ref last, size);
             }, CancellationToken.None);
-            foreach (string[] texts in batch)
-                counter.AddPage(texts);
+            foreach (var (texts, updatedAt) in batch)
+                counter.AddPage(texts, decay.Weight(updatedAt));
             if (batch.Count < size)
                 break;
             read += size;
@@ -74,7 +76,7 @@ internal sealed class PhraseIndex
 
     /// <summary>
     /// Returns words that follow the context and start with the given letters. Words that follow both context words
-    /// come first, then words that follow only the last one. Each group is ordered by page count.
+    /// come first, then words that follow only the last one. Each group is ordered by page weight.
     /// </summary>
     public IEnumerable<Continuation> Next(IReadOnlyList<string> context, string start)
     {
@@ -98,14 +100,15 @@ internal sealed class PhraseIndex
         }
     }
 
-    internal static PhraseIndex Create(Dictionary<long, int> counts, List<string> vocabulary, int maximumEntries)
+    internal static PhraseIndex Create(Dictionary<long, PhraseCount> counts, List<string> vocabulary, int maximumEntries)
     {
         // A phrase on a single page is usually not a useful suggestion, and most phrases occur only once.
-        var entries = counts.Where(entry => entry.Value > 1).Select(entry => (Key: entry.Key, Pages: entry.Value)).ToList();
+        var entries = counts.Where(entry => entry.Value.Pages > 1)
+            .Select(entry => (Key: entry.Key, Pages: entry.Value.Pages, Weight: entry.Value.Weight)).ToList();
         if (entries.Count > maximumEntries)
         {
             entries.Sort(static (left, right) =>
-                left.Pages != right.Pages ? right.Pages.CompareTo(left.Pages) : left.Key.CompareTo(right.Key));
+                left.Weight != right.Weight ? right.Weight.CompareTo(left.Weight) : left.Key.CompareTo(right.Key));
             entries.RemoveRange(maximumEntries, entries.Count - maximumEntries);
         }
 
@@ -113,7 +116,7 @@ internal sealed class PhraseIndex
         {
             int order = (left.Key >> WordBits).CompareTo(right.Key >> WordBits);
             if (order == 0)
-                order = right.Pages.CompareTo(left.Pages);
+                order = right.Weight.CompareTo(left.Weight);
             return order != 0 ? order : string.CompareOrdinal(
                 vocabulary[(int)(left.Key & MaximumWords)], vocabulary[(int)(right.Key & MaximumWords)]);
         });
@@ -126,7 +129,7 @@ internal sealed class PhraseIndex
         var pages = new List<int>(entries.Count);
         long previous = -1;
         int position = 0;
-        foreach (var (key, count) in entries)
+        foreach (var (key, count, _) in entries)
         {
             long context = key >> WordBits;
             position = context == previous ? position + 1 : 0;
@@ -175,9 +178,9 @@ internal sealed class PhraseIndex
             yield return (following[low], pages[low]);
     }
 
-    private static List<string[]> ReadPages(IndexSearcher searcher, ref string? last, int count)
+    private static List<(string[] Texts, long UpdatedAt)> ReadPages(IndexSearcher searcher, ref string? last, int count)
     {
-        var pages = new List<string[]>(count);
+        var pages = new List<(string[], long)>(count);
         if (MultiFields.GetTerms(searcher.IndexReader, IndexFields.Id)?.GetEnumerator() is not { } identifiers)
             return pages;
 
@@ -200,13 +203,17 @@ internal sealed class PhraseIndex
             int page = identifiers.Docs(live, null, DocsFlags.NONE).NextDoc();
             if (page == DocIdSetIterator.NO_MORE_DOCS)
                 continue;
-            var document = searcher.Doc(page, TextFields);
-            pages.Add([.. TextFields.SelectMany(document.GetValues)]);
+            var document = searcher.Doc(page, LoadedFields);
+            long updatedAt = document.GetField(IndexFields.UpdatedAt)?.GetInt64Value() ?? 0;
+            pages.Add(([.. TextFields.SelectMany(document.GetValues)], updatedAt));
         }
 
         return pages;
     }
 }
+
+/// <summary>The pages that contain a phrase, and their total weight after time decay.</summary>
+internal record struct PhraseCount(int Pages, float Weight);
 
 /// <summary>Counts the pages that contain each sequence of two or three words, within fixed memory limits.</summary>
 internal sealed class PhraseCounter(Analyzer analyzer, int maximumEntries = 500_000, int maximumCounts = 2_000_000)
@@ -215,18 +222,22 @@ internal sealed class PhraseCounter(Analyzer analyzer, int maximumEntries = 500_
 
     private readonly Dictionary<string, int> identifiers = new(StringComparer.Ordinal);
     private readonly List<string> vocabulary = [""];
-    private readonly Dictionary<long, int> counts = [];
+    private readonly Dictionary<long, PhraseCount> counts = [];
     private readonly HashSet<long> page = [];
     private int discarded;
 
-    public void AddPage(IEnumerable<string> texts)
+    public void AddPage(IEnumerable<string> texts, float weight = 1)
     {
         // Repetition within one page does not make a phrase more popular.
         page.Clear();
         foreach (string text in texts)
             Read(text.Length <= MaximumTextLength ? text : text[..MaximumTextLength]);
         foreach (long key in page)
-            CollectionsMarshal.GetValueRefOrAddDefault(counts, key, out _)++;
+        {
+            ref var count = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, key, out _);
+            count.Pages++;
+            count.Weight += weight;
+        }
 
         // Discard the rarest phrases when the table is full. Frequent phrases lose at most the discarded count.
         while (counts.Count > maximumCounts)
@@ -234,7 +245,7 @@ internal sealed class PhraseCounter(Analyzer analyzer, int maximumEntries = 500_
             discarded++;
             foreach (var (key, count) in counts)
             {
-                if (count <= discarded)
+                if (count.Pages <= discarded)
                     counts.Remove(key);
             }
         }

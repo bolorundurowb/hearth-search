@@ -285,6 +285,107 @@ test('saved providers never grant consent and a shared URL starts locally', asyn
   assert.equal(calls.at(-1).params.get('mode'), 'local');
 });
 
+const suggested = ['wood stove', 'wood fire', 'wood smoke'];
+async function suggest(page) {
+  const requests = [];
+  await page.route('**/api/autocomplete?*', route => {
+    const url = new URL(route.request().url());
+    requests.push({ query: url.search, body: route.request().postData() });
+    return route.fulfill({ json: suggested });
+  });
+  const order = async () => {
+    await field(page).fill('');
+    await field(page).fill('wood ');
+    await page.getByRole('option').first().waitFor();
+    const found = await page.getByRole('option').allInnerTexts();
+    await page.keyboard.press('Escape');
+    return found.map(text => text.trim());
+  };
+  return { requests, order };
+}
+const recording = page => page.getByLabel('Record recent searches');
+const ordering = page => page.getByLabel('Personalise suggestions');
+const personal = ['wood smoke', 'wood stove', 'wood fire'];
+
+test('recent searches order suggestions only by choice, on this device, until disabled or deleted', async t => {
+  const page = await open(t);
+  await fixtures(page);
+  const { requests, order } = await suggest(page);
+  const preferences = () => page.getByRole('link', { name: 'Preferences' }).click();
+  const back = () => page.getByText('← Back to search').click();
+
+  await preferences();
+  await ordering(page).and(page.locator(':disabled')).waitFor();
+  await recording(page).check();
+  assert.equal(await ordering(page).isChecked(), false);
+  await back();
+  await search(page, 'wood smoke');
+  assert.deepEqual(await order(), suggested, 'recording alone must not change suggestions');
+
+  await preferences();
+  await ordering(page).focus();
+  await page.keyboard.press('Space');
+  await capture(page, 'preferences-personal');
+  await back();
+  assert.deepEqual(await order(), personal);
+  await page.reload();
+  assert.deepEqual(await order(), personal, 'the choice survives a reload');
+
+  await preferences();
+  await page.getByLabel('SafeSearch').uncheck();
+  await back();
+  assert.deepEqual(await order(), personal);
+  await preferences();
+  await page.getByLabel('SafeSearch').check();
+  await back();
+
+  await click(page, 'Saved and recent');
+  await click(page, 'Clear all recent');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await order(), suggested, 'deleted searches have no influence');
+
+  await search(page, 'wood smoke');
+  assert.deepEqual(await order(), personal);
+  await preferences();
+  await recording(page).uncheck();
+  await ordering(page).and(page.locator(':disabled')).waitFor();
+  await recording(page).check();
+  assert.equal(await ordering(page).isChecked(), false, 'recording again needs a new choice');
+  await back();
+  assert.deepEqual(await order(), suggested);
+
+  for (const { query, body } of requests) {
+    assert.match(query, /^\?q=wood(%20|\+)&safeSearch=(true|false)$/);
+    assert.equal(body, null);
+  }
+});
+
+test('the ordering preference fits narrow screens in both themes', async t => {
+  for (const colorScheme of ['light', 'dark']) {
+    const page = await open(t, '/#/?view=preferences', { colorScheme, viewport: { width: 360, height: 740 } });
+    await recording(page).check();
+    await ordering(page).check();
+    await capture(page, 'preferences-personal-' + colorScheme);
+  }
+});
+
+test('blocked storage leaves suggestions in server order', async t => {
+  const page = await open(t);
+  await fixtures(page);
+  const { order } = await suggest(page);
+  await page.evaluate(() => {
+    localStorage.setItem('hearth.remember', 'true');
+    localStorage.setItem('hearth.personal', 'true');
+  });
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+    get() { throw new Error('Blocked'); }
+  }));
+  await page.reload();
+  await page.getByText(/Device storage unavailable/).waitFor();
+  await search(page, 'wood smoke');
+  assert.deepEqual(await order(), suggested);
+});
+
 test('an empty index is distinguished from a search without matches', async t => {
   const page = await open(t);
   await search(page, 'hearth');

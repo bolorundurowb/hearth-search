@@ -46,6 +46,12 @@ public sealed class SearchOptions : IValidatableOptions
     public int SuggestionPageLimit { get; set; } = 20_000;
 
     /// <summary>
+    /// Days after which an unchanged page counts about half as much towards next-word suggestions. Zero counts every
+    /// page equally.
+    /// </summary>
+    public double SuggestionHalfLifeDays { get; set; } = 30.0;
+
+    /// <summary>
     /// Maximum number of cached responses. Zero disables caching.
     /// </summary>
     public int CacheCapacity { get; set; } = 1000;
@@ -129,6 +135,11 @@ public sealed class SearchOptions : IValidatableOptions
         if (SuggestionPageLimit < 0)
         {
             yield return "Search:SuggestionPageLimit must not be negative.";
+        }
+
+        if (!double.IsFinite(SuggestionHalfLifeDays) || SuggestionHalfLifeDays < 0)
+        {
+            yield return "Search:SuggestionHalfLifeDays must be finite and non-negative.";
         }
 
         if (CacheCapacity < 0)
