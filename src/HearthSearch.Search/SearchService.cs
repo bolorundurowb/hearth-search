@@ -29,6 +29,8 @@ public sealed class SearchService : ISearchService
     private readonly SnippetGenerator snippets;
     private readonly SpellingSuggester spelling;
     private readonly AutocompleteProvider autocomplete;
+    private readonly BackgroundIndex<SuggestionIndex> suggestions;
+    private readonly BackgroundIndex<PhraseIndex>? phrases;
     private readonly MediaRetriever mediaRetriever;
     private readonly CandidateReranker reranker;
     private readonly QueryCache cache;
@@ -49,6 +51,25 @@ public sealed class SearchService : ISearchService
         snippets = new SnippetGenerator(analyzer);
         spelling = new SpellingSuggester(analyzer, safeSearch);
         autocomplete = new AutocompleteProvider(analyzer, safeSearch);
+        suggestions = new BackgroundIndex<SuggestionIndex>("search.suggestions.build", activity =>
+        {
+            var built = source.Search((searcher, generation) => (SuggestionIndex.Build(searcher.IndexReader,
+                AutocompleteProvider.VocabularyFields, options.SuggestionVocabularyLimit, CancellationToken.None), generation),
+                CancellationToken.None);
+            activity?.SetTag("search.suggestions.terms", built.Item1.Count);
+            activity?.SetTag("search.suggestions.bytes", built.Item1.SizeInBytes);
+            return built;
+        });
+        if (options.SuggestionPageLimit > 0)
+        {
+            phrases = new BackgroundIndex<PhraseIndex>("search.phrases.build", activity =>
+            {
+                var built = PhraseIndex.Build(source, options.SuggestionPageLimit);
+                activity?.SetTag("search.phrases.count", built.Index.Count);
+                return built;
+            });
+        }
+
         mediaRetriever = new MediaRetriever(analyzer, safeSearch);
         reranker = new CandidateReranker(options, timeProvider);
         cache = new QueryCache(options.CacheCapacity, options.CacheDuration, timeProvider);
@@ -102,7 +123,8 @@ public sealed class SearchService : ISearchService
 
         var recent = history.Find(request.PrivacyScope, prefix);
         return await RunAsync(() => source.Search(
-            (searcher, _) => autocomplete.Suggest(searcher, prefix, recent, request.SafeSearch, cancellationToken),
+            (searcher, generation) => autocomplete.Suggest(
+                searcher, suggestions.Get(generation), phrases?.Get(generation), prefix, recent, request.SafeSearch, cancellationToken),
             cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 

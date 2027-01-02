@@ -14,7 +14,7 @@
   <button class="menu" [attr.aria-expanded]="menu" (click)="menu = !menu">☰ {{ t(view) }}</button>
   <div class="workspace">
   <nav [class.expanded]="menu" aria-label="{{ t('Administration') }}">
-    @for (tab of ['Overview','Sites','Search index','Analytics','Settings','System']; track tab) {
+    @for (tab of ['Overview','Sites','Search index','Analytics','Providers','Settings','System']; track tab) {
       <button [attr.aria-current]="view === tab ? 'page' : null" [disabled]="busy()"
         (click)="tab === 'Sites' ? jobs() : show(tab)">{{ t(tab) }}</button>
     }
@@ -22,7 +22,36 @@
     <button class="go" (click)="show('Add site')" [disabled]="busy()">{{ t('+ Add site') }}</button>
   </nav>
   <div class="content">
-  @if (view === 'Settings' || view === 'System') {
+  @if (view === 'Providers') {
+    <section>
+      <div class="line">
+        <h2>{{ t('External search providers') }}</h2>
+        <button (click)="loadProviders()" [disabled]="busy()">{{ t('Refresh') }}</button>
+      </div>
+      @if (providers(); as list) {
+        @if (list.allowForwarding) {
+          <p>{{ t('With consent, external and blended searches send the query, language, page and SafeSearch setting through') }}
+            <strong>{{ list.gateway }}</strong>. {{ t('The gateway and engine may log requests. Local searches stay on this instance.') }}</p>
+          <p>{{ t('Health reflects the last search since startup. Unavailable engines fall back to local results. Refresh sends no queries.') }}</p>
+          @for (engine of list.engines; track engine.name) {
+            <div class="item">
+              <span><strong>{{ engine.name }}</strong>
+                <small>{{ t('Web') }}@if (engine.images) { · {{ t('Images') }} }@if (engine.videos) { · {{ t('Videos') }} }</small>
+                <small>{{ t('Health') }} · {{ t(engine.health) }}</small>
+              </span>
+              <span class="badge">{{ t(engine.enabled ? 'Enabled' : 'Disabled') }}</span>
+              <button [disabled]="busy()" (click)="toggleProvider(engine)"
+                [attr.aria-label]="t(engine.enabled ? 'Disable' : 'Enable') + ' ' + engine.name">
+                {{ t(engine.enabled ? 'Disable' : 'Enable') }}
+              </button>
+            </div>
+          }
+        } @else {
+          <p>{{ t('Forwarding is disabled by the deployment. Only local search is available.') }}</p>
+        }
+      }
+    </section>
+  } @else if (view === 'Settings' || view === 'System') {
     <section>
       <h2>{{ t(view === 'Settings' ? 'Instance settings' : 'System') }}</h2>
       @if (view === 'Settings' && defaults; as limits) {

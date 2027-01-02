@@ -27,6 +27,11 @@ public static class SchemaMigrator
         )
         """],
         ["""
+        CREATE TABLE provider_settings (
+            name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, revision TEXT NOT NULL
+        )
+        """],
+        ["""
         CREATE TABLE search_analytics (
             day INTEGER NOT NULL, measure TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (day, measure)
         )

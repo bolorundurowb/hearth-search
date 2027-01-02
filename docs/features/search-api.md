@@ -72,7 +72,24 @@ The adapter shares connections, limits responses to 2 MiB and 100 usable hits, a
 
 Blended requests run local and live lookups concurrently. Within each page, normalised URLs receive one reciprocal rank contribution per source (1 divided by 60 plus one-based position). Equal ranks retain encounter order, local first. A duplicate keeps the local record. Results from different pages can overlap because upstream pagination is independent.
 
+## Manage external providers
+
+Use **Administration → Providers** (`#/admin?view=Providers`) to see the deployment’s authorised engines, categories, gateway and health. Every configured engine supports Web. Image and video support depend on the deployment identifiers. The administration token protects both endpoints. Neither returns credentials or gateway engine identifiers.
+
+| Method and path | Behaviour |
+| --- | --- |
+| GET `/api/providers` | Returns forwarding permission, gateway authority and authorised engines with their enabled state, categories and health. When forwarding is off, the list is empty and the gateway is hidden. |
+| PUT `/api/providers` | Send e.g. `{"name":"Example","enabled":false}`. Returns the updated list. Unknown engines and engines barred by the deployment return 403. Missing fields and unsupported properties return 400. |
+
+**Disable** stops new external requests for that name. Requests already admitted can finish. **Enable** asks for confirmation. Only deployment configuration can grant permission or change the gateway or identifiers. New names start enabled when forwarding is authorised. Overrides follow the exact engine name across restarts, including removal and later restoration of the same name. If a save times out, select **Refresh** to check the committed value. To stop all forwarding, set `Browser__AllowForwarding=false` and restart.
+
+Health is passive and shared across categories. **Unknown** means no observed result since start-up. **Available** records a successful response. **Unavailable** records a failed request or an identifier absent from the gateway catalogue. **Cooling down** means the circuit is open. Refresh reads these observations without sending queries. A disabled engine retains its last observation until restart. Check the gateway catalogue and service availability if failures persist.
+
+Public `GET /api/settings` lists only enabled engines. The `web`, `images` and `videos` fields are now capability flags. After a toggle, clients must send the engine’s non-empty `revision` in `X-Hearth-Provider-Revision` alongside `X-Hearth-Forward` after obtaining fresh consent. Unchanged engines initially have an empty revision. A stale request receives 403 before forwarding. The browser clears consent, runs the search locally and refreshes capabilities. Reload other open tabs to see newly enabled engines. The revision is public and does not authenticate a client.
+
 ## Verification
+
+For [issue 61](https://github.com/bolorundurowb/hearth-search/issues/61), `ProviderChangesPersistAndInvalidatePriorConsent` checks authorisation, restart, stale consent and local fallback. The browser suite exercises keyboard toggles, cancelled activation, consent after restoration and light and dark views at 360 and 1280 pixels. It also checks that an open tab retries locally after a revision change and requests consent again.
 
 Run `dotnet test --solution HearthSearch.slnx -c Release`. HttpContractTests checks operators, the exact fields of each response, suggestions, input errors and index status over HTTP. BrowserTests exercises loopback HTTP and controlled gateway responses, including disabled engines, cancellation, timeout, saturation, circuit breaking, unsafe URLs and duplicate ranking. Before activating a real gateway, verify its enabled identifiers and test each permitted category with a non-sensitive query. Check the returned source and fallback header.
 

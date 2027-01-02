@@ -14,7 +14,7 @@ The [browser](features/web-frontend.md#search-preferences-and-privacy) stores pr
 
 ASP.NET Core hosts the six .NET 10 modules in one process. At start-up, the API applies the Turso migrations and starts the [crawler](features/crawling-frontier-fetching-extraction.md) and [index worker](features/lucene-index-schema.md). It exposes health, readiness and index status endpoints.
 
-The [local search service](features/local-search.md) queries Lucene directly for web, image and video results. It also provides snippets, spelling suggestions, autocomplete, SafeSearch and caching. The [HTTP API](features/search-api.md) serves the Angular client. SearchRouter calls the local service directly for local requests. For explicit live or blended queries it uses the Core ILiveSearchProvider contract and an independently bounded SearXNG adapter in Infrastructure.
+The [local search service](features/local-search.md) queries Lucene directly for web, image and video results. It also provides snippets, spelling suggestions, autocomplete, SafeSearch and caching. The [HTTP API](features/search-api.md) serves the Angular client. SearchRouter calls the local service directly for local requests. For explicit live or blended queries it uses the Core ILiveSearchProvider contract and an independently bounded SearXNG adapter in Infrastructure. A dedicated bounded worker loads [provider overrides](features/search-api.md#manage-external-providers) after migration and publishes a new in-memory snapshot after each committed change. Search admission checks the deployment allow-list, enabled state and consent revision without querying Turso.
 
 ## Module boundaries
 

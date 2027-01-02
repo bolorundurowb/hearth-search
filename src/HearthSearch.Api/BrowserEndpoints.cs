@@ -25,6 +25,8 @@ public static class BrowserEndpoints
     public sealed record RemovalInput(string Url, string Id, long Version);
     [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
     public sealed record DefaultsInput(int SitePages, int? SiteDepth, int OpenWebPages);
+    [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+    public sealed record ProviderInput(string Name, bool? Enabled);
     public sealed record IndexInput(string Action);
     public sealed record ClickInput(int Rank);
 
@@ -36,6 +38,7 @@ public static class BrowserEndpoints
     public static void MapBrowser(this WebApplication app)
     {
         var options = app.Services.GetRequiredService<IOptions<BrowserOptions>>().Value;
+        var providers = app.Services.GetRequiredService<ProviderSettings>();
         var search = app.Services.GetRequiredService<IOptions<SearchOptions>>().Value;
         var clicks = HearthSearchTelemetry.Meter.CreateCounter<long>("search.clicks");
         var analytics = app.Services.GetRequiredService<SearchAnalytics>();
@@ -49,13 +52,20 @@ public static class BrowserEndpoints
         app.UseDefaultFiles();
         app.UseStaticFiles();
         var api = app.MapGroup("/api");
-        api.MapGet("/settings", () => new
+        api.MapGet("/settings", (HttpContext context) =>
         {
-            engines = options.AllowForwarding ? options.Engines : [],
-            gateway = options.AllowForwarding ? options.Gateway!.Authority : null,
-            source, options.ClickMetrics, options.SearchAnalytics, search.MaximumQueryLength,
-            defaultSafeSearch = search.DefaultSafeSearch,
-            administration = options.AdminToken != null
+            context.Response.Headers.CacheControl = "no-store";
+            var engines = providers.Current.Where(p => p.Enabled).Select(p => new
+            {
+                p.Engine.Name, web = true, images = p.Engine.Images != null, videos = p.Engine.Videos != null, p.Revision
+            }).ToArray();
+            return new
+            {
+                engines, gateway = engines.Length > 0 ? options.Gateway!.Authority : null,
+                source, options.ClickMetrics, options.SearchAnalytics, search.MaximumQueryLength,
+                defaultSafeSearch = search.DefaultSafeSearch,
+                administration = options.AdminToken != null
+            };
         });
         api.MapGet("/search", async Task<IResult> (string q, SearchRouter router, HttpContext context,
             CancellationToken token, string type = "web", string mode = "local",
@@ -77,9 +87,13 @@ public static class BrowserEndpoints
             var filters = domain == null && start == null && end == null ? null :
                 new SearchFilters(domain?.ToLowerInvariant(), start, end);
             string engine = context.Request.Headers["X-Hearth-Forward"].ToString();
-            if (origin != SearchMode.Local && (!options.AllowForwarding ||
-                !options.Engines.Any(e => e.Name == engine && e.For(kind) != null)))
-                return Results.StatusCode(403);
+            if (origin != SearchMode.Local)
+            {
+                string revision = context.Request.Headers["X-Hearth-Provider-Revision"].ToString();
+                if (!providers.Current.Any(p => p.Enabled && p.Engine.Name == engine &&
+                    p.Engine.For(kind) != null && p.Revision == revision))
+                    return Results.StatusCode(403);
+            }
 
             var (response, fallback) = await router.RouteAsync(new(q, kind, page, safeSearch ?? search.DefaultSafeSearch, language, Filters: filters), origin, engine, token);
             // Later pages belong to the same search.
@@ -111,6 +125,23 @@ public static class BrowserEndpoints
                 ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
         });
         if (options.AdminToken != null) ReportEndpoints.Map(api, admin);
+        object ProviderList(ILiveSearchProvider live) => new
+        {
+            options.AllowForwarding,
+            gateway = options.AllowForwarding ? options.Gateway!.Authority : null,
+            engines = providers.Current.Select(p => new
+            {
+                p.Engine.Name, p.Enabled, images = p.Engine.Images != null, videos = p.Engine.Videos != null,
+                health = live.Health(p.Engine.Name)
+            }).ToArray()
+        };
+        admin.MapGet("/providers", (ILiveSearchProvider live) => ProviderList(live));
+        admin.MapPut("/providers", async Task<IResult> (ProviderInput input, ILiveSearchProvider live, CancellationToken token) =>
+        {
+            if (input.Enabled == null || string.IsNullOrWhiteSpace(input.Name)) return Results.BadRequest();
+            if (!await providers.SetAsync(input.Name, input.Enabled.Value, token)) return Results.StatusCode(403);
+            return Results.Ok(ProviderList(live));
+        });
         admin.MapGet("/configuration", async (IOptions<CrawlingOptions> crawling, IOptions<DatabaseOptions> database,
             IOptions<IndexingOptions> indexing, AsyncCrawlFrontier frontier, CancellationToken token) =>
         {
@@ -129,7 +160,7 @@ public static class BrowserEndpoints
                 },
                 providers = new
                 {
-                    options.AllowForwarding, engines = options.AllowForwarding ? options.Engines.Select(e => e.Name) : [],
+                    options.AllowForwarding, engines = providers.Current.Where(p => p.Enabled).Select(p => p.Engine.Name),
                     options.TimeoutMs, options.LiveConcurrency
                 },
                 privacy = new { options.ClickMetrics, options.SearchAnalytics, options.AnalyticsRetentionDays },

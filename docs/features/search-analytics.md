@@ -55,7 +55,7 @@ The response contains `enabled`, `clickMetrics`, `retentionDays`, `total` and `d
 
 Requests add to counters in memory and never wait for the database. A dedicated bounded database worker saves the counters once a minute, when an operator opens the view and at shutdown. A failed save keeps the counters for the next attempt. A crash can lose up to a minute of totals.
 
-[Migration 8](database-schema.md) creates `search_analytics`. Each day uses at most 15 rows, so the longest retention period needs at most 5,475 rows. Back up the database before upgrading, because older builds reject the new migration history. No index rebuild is needed. The older `query_events` table remains unused.
+[Migration 9](database-schema.md) creates `search_analytics`. Each day uses at most 15 rows, so the longest retention period needs at most 5,475 rows. Back up the database before upgrading, because older builds reject the new migration history. No index rebuild is needed. The older `query_events` table remains unused.
 
 Measured on 2 January 2027 on a Windows 11 computer with 20 logical processors:
 

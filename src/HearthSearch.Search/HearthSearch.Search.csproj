@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="HearthSearch.Benchmarks" />
+    <InternalsVisibleTo Include="HearthSearch.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Lucene.Net" Version="[4.8.0-beta00018]" />
     <ProjectReference Include="../HearthSearch.Core/HearthSearch.Core.csproj" />
   </ItemGroup>

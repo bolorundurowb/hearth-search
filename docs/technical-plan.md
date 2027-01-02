@@ -175,7 +175,7 @@ Deploy one application instance per local index initially. Future replicas each 
 - Retrieve a bounded candidate set using BM25, boosted title and heading matches, language and exact filters.
 - Rerank candidates using normalised authority, freshness and targeted phrase boosts. Tune weights against relevance judgments; do not mix raw score scales blindly.
 - Generate snippets only for final page results, including highlight markup and procedural list snippets.
-- Use indexed vocabulary and bounded fuzzy candidates for spelling suggestions. Combine query history, headings and vocabulary for autocomplete.
+- Use indexed vocabulary and bounded fuzzy candidates for spelling suggestions. Combine query history, headings and vocabulary for autocomplete. Rank vocabulary completions with an in-memory weighted finite-state transducer rebuilt from the published index. Suggest next words from bounded two-word and three-word counts over a sample of indexed pages.
 - Index image and video metadata for their respective result surfaces. Apply SafeSearch filtering consistently.
 - Implement bounded pagination, stable tie breaking and a consistent result snapshot or cursor when needed.
 - Key bounded caches by normalised query, filters, page, source and index generation; use generation-aware expiry. Avoid leaking queries across privacy scopes.
@@ -184,7 +184,7 @@ PageRank runs periodically over a consistent link-graph snapshot on a background
 
 ## 7. Live web search
 
-The [external engine adapter](features/search-api.md#choosing-a-live-provider) implements ILiveSearchProvider for web, image and video results through a privately operated SearXNG gateway. Authorise engines individually. Keep live search optional with timeouts, cancellation, concurrency limits and circuit breaking.
+The [external engine adapter](features/search-api.md#choosing-a-live-provider) implements ILiveSearchProvider for web, image and video results through a privately operated SearXNG gateway. Authorise engines individually in deployment configuration. [Provider administration](features/search-api.md#manage-external-providers) can disable and restore those engines. A state change invalidates previous forwarding consent. Keep live search optional with timeouts, cancellation, concurrency limits and circuit breaking.
 
 Support local-only, live-only and blended modes. Normalise URLs and deduplicate, combine rankings predictably, retain source labels and provide local results on upstream failure. Make live query forwarding user-configurable because it sends query text to an external service.
 
