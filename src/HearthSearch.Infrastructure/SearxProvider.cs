@@ -13,6 +13,13 @@ public sealed class SearxProvider(HttpClient client, BrowserOptions options, Tim
     {
         public long RetryAt;
         public int Failures;
+        public volatile string LastResult = "Unknown";
+    }
+
+    public string Health(string engine)
+    {
+        if (!circuits.TryGetValue(engine, out var circuit)) return "Unknown";
+        return clock.GetUtcNow().Ticks < Interlocked.Read(ref circuit.RetryAt) ? "Cooling down" : circuit.LastResult;
     }
 
     private readonly SemaphoreSlim slots = new(options.LiveConcurrency);
@@ -75,7 +82,11 @@ public sealed class SearxProvider(HttpClient client, BrowserOptions options, Tim
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(options.TimeoutMs);
-            if (!await EnabledAsync(engine, deadline.Token)) return null;
+            if (!await EnabledAsync(engine, deadline.Token))
+            {
+                circuit.LastResult = "Unavailable";
+                return null;
+            }
             using var form = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["q"] = request.Query, ["format"] = "json", ["engines"] = engine,
@@ -119,6 +130,7 @@ public sealed class SearxProvider(HttpClient client, BrowserOptions options, Tim
                 }
             }
             if (hits.Count == 0 && results.GetArrayLength() > 0) throw new JsonException();
+            circuit.LastResult = "Available";
             Interlocked.Exchange(ref circuit.Failures, 0);
             bool more = type == SearchType.Web && request.Page < 100 && hits.Count > 0 &&
                 (!root.TryGetProperty("number_of_results", out var total) || total.ValueKind != JsonValueKind.Number ||
@@ -129,6 +141,7 @@ public sealed class SearxProvider(HttpClient client, BrowserOptions options, Tim
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
         {
             token.ThrowIfCancellationRequested();
+            circuit.LastResult = "Unavailable";
             if (Interlocked.Increment(ref circuit.Failures) >= 3)
                 Interlocked.Exchange(ref circuit.RetryAt, clock.GetUtcNow().AddSeconds(30).Ticks);
             return null;

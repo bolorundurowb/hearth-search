@@ -25,6 +25,11 @@ public static class SchemaMigrator
             id INTEGER PRIMARY KEY CHECK (id = 1), site_pages INTEGER NOT NULL,
             site_depth INTEGER NOT NULL, open_web_pages INTEGER NOT NULL
         )
+        """],
+        ["""
+        CREATE TABLE provider_settings (
+            name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, revision TEXT NOT NULL
+        )
         """]
     ];
 

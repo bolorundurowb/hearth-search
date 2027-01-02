@@ -20,9 +20,10 @@ import { Device, Entry, Filters, filtersOf, Kind, kinds, webUrl } from './device
 import { date, locale, number, setLocale, t } from './locale';
 interface Engine {
   name: string;
-  web: string;
-  images?: string;
-  videos?: string;
+  web: boolean;
+  images?: boolean;
+  videos?: boolean;
+  revision?: string;
 }
 interface Settings {
   source: string;
@@ -91,6 +92,7 @@ class Search {
   draft: Filters = {};
   filterError = '';
   consent = '';
+  private consentRevision = '';
   readonly permission = viewChild<ElementRef<HTMLDialogElement>>('permission');
   pending?: { q: string; page: number; engine: string; previous: Kind };
   galleryIndex = 0;
@@ -210,7 +212,10 @@ class Search {
               }
               if (this.device.history && this.page === 1) this.device.add(this.entry(), 'recent');
               const headers: Record<string, string> = {};
-              if (this.mode !== 'local') headers['X-Hearth-Forward'] = this.engine;
+              if (this.mode !== 'local') {
+                headers['X-Hearth-Forward'] = this.engine;
+                if (this.consentRevision) headers['X-Hearth-Provider-Revision'] = this.consentRevision;
+              }
               return this.http
                 .get<Results>('/api/search', {
                   observe: 'response',
@@ -229,6 +234,10 @@ class Search {
                     if (err.status === 403 && this.mode !== 'local') {
                       this.selectMode('local');
                       this.consent = '';
+                      this.http.get<Settings>('/api/settings').subscribe({
+                        next: config => this.config.set(config),
+                        error: () => this.config.set(null),
+                      });
                       this.search(q, this.page);
                       return of(null);
                     }
@@ -490,6 +499,7 @@ class Search {
       return;
     }
     this.consent = pending.engine;
+    this.consentRevision = this.available().find(e => e.name === pending.engine)?.revision ?? '';
     this.search(pending.q, pending.page);
   }
 

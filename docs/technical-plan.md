@@ -184,7 +184,7 @@ PageRank runs periodically over a consistent link-graph snapshot on a background
 
 ## 7. Live web search
 
-The [external engine adapter](features/search-api.md#choosing-a-live-provider) implements ILiveSearchProvider for web, image and video results through a privately operated SearXNG gateway. Authorise engines individually. Keep live search optional with timeouts, cancellation, concurrency limits and circuit breaking.
+The [external engine adapter](features/search-api.md#choosing-a-live-provider) implements ILiveSearchProvider for web, image and video results through a privately operated SearXNG gateway. Authorise engines individually in deployment configuration. [Provider administration](features/search-api.md#manage-external-providers) can disable and restore those engines. A state change invalidates previous forwarding consent. Keep live search optional with timeouts, cancellation, concurrency limits and circuit breaking.
 
 Support local-only, live-only and blended modes. Normalise URLs and deduplicate, combine rankings predictably, retain source labels and provide local results on upstream failure. Make live query forwarding user-configurable because it sends query text to an external service.
 

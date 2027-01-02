@@ -16,7 +16,7 @@ You can skip setup and resume it later. If a job already exists, resuming opens 
 
 The token stays in the memory of the browser tab and is never written to browser storage. You can leave to search and return within 15 minutes of connecting without entering it again. Reloading the page or selecting **Disconnect** clears it at once.
 
-Overview, Sites, Search index, Reports, Settings, System and each site have their own address, such as `#/admin?view=Sites`. The browser's Back button works between them, and a saved address opens the same section after you connect. On narrow screens the sections are behind a menu button.
+Overview, Sites, Search index, Reports, Providers, Settings, System and each site have their own address, such as `#/admin?view=Sites`. The browser's Back button works between them, and a saved address opens the same section after you connect. On narrow screens the sections are behind a menu button.
 
 Leaving the add or edit form with unsaved changes asks for confirmation.
 
@@ -84,6 +84,7 @@ When a page in a recurring job uses all its attempts, it is tried again after th
 ## Index, reports and configuration
 
 - **Search index** applies pending changes or rebuilds the index from all stored pages. Search stays available during a rebuild. The index generation and checkpoint are under **Diagnostics**. You can also [inspect and remove a stored page](lucene-index-schema.md#inspect-and-remove-a-page).
+- [**Providers**](search-api.md#manage-external-providers) shows engine health and controls which authorised engines are available.
 - **Review reports** filters result reports by status and category and links to each reported page.
 - **Settings** includes [new crawl defaults](#instance-settings). **System** shows deployment-managed database and indexing values.
 
