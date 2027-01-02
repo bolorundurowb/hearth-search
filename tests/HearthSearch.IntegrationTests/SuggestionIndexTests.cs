@@ -125,15 +125,16 @@ public sealed class SuggestionIndexTests : IDisposable
             Page("c", "Reference", "badge badger badges badly badminton badland baddest badness badinage"));
         var service = Service(new SearchOptions { AdditionalSafeSearchTerms = blocked });
 
+        // Only the suggestion index corrects mistakes, so this waits until it has replaced the initial scan.
         await EventuallyAsync(async () =>
-            (await service.SuggestAsync(new SuggestionRequest("bad", SafeSearch: false), Token)).All(blocked.Contains));
+            (await service.SuggestAsync(new SuggestionRequest("bdaaa", SafeSearch: false), Token)).Contains("badaaa"));
+        Ensure.Must((await service.SuggestAsync(new SuggestionRequest("bad", SafeSearch: false), Token)).All(blocked.Contains)).BeTrue();
 
         var safe = await service.SuggestAsync(new SuggestionRequest("bad"), Token);
         Ensure.Must(safe.Count).Be(8);
         Ensure.Must(safe.Any(blocked.Contains)).BeFalse();
         // A correction is filtered in the same way as an exact completion.
         Ensure.Must(await service.SuggestAsync(new SuggestionRequest("bdaaa"), Token)).BeEmpty();
-        Ensure.Must(await service.SuggestAsync(new SuggestionRequest("bdaaa", SafeSearch: false), Token)).Contain("badaaa");
     }
 
     [Fact]
