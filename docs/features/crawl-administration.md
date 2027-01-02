@@ -1,6 +1,6 @@
 # Crawl administration
 
-Operators use the administration page to make an empty instance searchable, check its health and manage recurring crawls. It covers [issue 56](https://github.com/bolorundurowb/hearth-search/issues/56), [issue 57](https://github.com/bolorundurowb/hearth-search/issues/57), [issue 58](https://github.com/bolorundurowb/hearth-search/issues/58) and [issue 59](https://github.com/bolorundurowb/hearth-search/issues/59).
+Operators use the administration page to make an empty instance searchable, check its health and manage recurring crawls. It covers [issue 56](https://github.com/bolorundurowb/hearth-search/issues/56), [issue 57](https://github.com/bolorundurowb/hearth-search/issues/57), [issue 58](https://github.com/bolorundurowb/hearth-search/issues/58) [issue 59](https://github.com/bolorundurowb/hearth-search/issues/59) and the public-web crawl in [issue 106](https://github.com/bolorundurowb/hearth-search/issues/106).
 
 ## First crawl
 
@@ -35,6 +35,21 @@ The [overview](../design/administration/overview.png) shows whether the service 
 Pause, resume and cancel ask for confirmation. If the job changed in the meantime, the page says so and loads the current state. Finished jobs remain in the list after a restart.
 
 Successful pages return to the queue for their next visit, so a recurring job stays in the running state. The page shows such a job as **Scheduled** when no page is due or being fetched. **Due now** counts pages that can be visited immediately, and **Scheduled for later** counts refreshes and retries with a future time. The state filter uses the stored state, so scheduled jobs appear under running.
+
+### Discovered hosts
+
+Job details show how far a crawl has spread. **Discovered hosts** gives the number of hosts with accepted URLs and lists the ten with the most. Each entry shows its accepted URLs and how many are due now.
+
+- A host is counted once the job accepts one of its URLs, even if robots rules or destination checks later refuse the visit. See **Failure details** for refused visits.
+- Hosts whose URLs are all excluded are left out.
+- A finished job loses a URL from this list when a later job accepts the same URL. Its final counters do not change.
+
+The list is read from the whole queue of the job at each refresh. The [frontier benchmark](../../tests/HearthSearch.Benchmarks/FrontierBenchmark.cs) measured the progress request on a development computer with 50,000 queued URLs:
+
+| Hosts | Median before | Median with hosts | 95th percentile with hosts |
+| --- | --- | --- | --- |
+| 500 | 80 ms | 119 ms | 136 ms |
+| 50,000 | 97 ms | 282 ms | 307 ms |
 
 ## Instance settings
 
@@ -97,7 +112,7 @@ All endpoints need the administration token. Responses are not cached.
 | --- | --- |
 | GET `/api/crawl?site=&state=&page=1` | Instance health, recent failures and one page of jobs |
 | POST `/api/crawl` | Create a job. Returns 202, or 200 with the existing job when a scheduled seed is already active |
-| GET `/api/crawl/{id}/progress` | Job, visits, pages due now (`due`), next due time, recent failures and whether its first page is searchable |
+| GET `/api/crawl/{id}/progress` | Job, visits, pages due now (`due`), next due time, recent failures and whether its first page is searchable. `hostCount` is the number of discovered hosts, and `hosts` lists up to ten as `host`, `accepted` and `due` |
 | GET `/api/configuration` | Effective search, crawling, provider, privacy, database and indexing settings |
 | PUT `/api/configuration/defaults` | Replace all defaults with integer fields `sitePages`, `siteDepth` and `openWebPages`. Invalid input returns 400. Success returns the saved values. |
 | DELETE `/api/configuration/defaults` | Remove the override and return the deployment defaults |
@@ -130,7 +145,7 @@ Each job keeps its 20 most recent failures. A record holds the job, host, reason
 
 ## Verification
 
-BrowserTests verifies authorisation, validation, a restart with a lower maximum and reset. Browser tests exercise keyboard submission and reset. CrawlFrontierTests covers schedule edits, due counts, exclusions, restarts, duplicate seeds, repeated lease expiry, filtered history and cancellation. DatabaseSchemaTests covers the upgrade. The [browser tests](../../web/tests/browser.test.mjs) follow a first crawl from connection to a searchable page. They also cover returning to a session, section addresses, unsaved changes, protected configuration, rejected tokens, failed visits, simultaneous cancellation, and stale and unavailable states. Contrast, labels and sideways scrolling are checked in both themes at 360 and 1280 pixels.
+BrowserTests verifies authorisation, validation, a restart with a lower maximum and reset. Browser tests exercise keyboard submission and reset. CrawlFrontierTests covers schedule edits, due counts, exclusions, restarts, duplicate seeds, repeated lease expiry, filtered history and cancellation. It also runs the crawler from one seed across several hosts with stubbed responses. That test covers robots rules, private destinations, redirects, excluded hosts, a restart and cancellation. Another test loads a site-scoped job in its earlier stored format and checks that it stays on its host. DatabaseSchemaTests covers the schema upgrade. The [browser tests](../../web/tests/browser.test.mjs) follow a first crawl from connection to a searchable page. They also cover returning to a session, section addresses, unsaved changes, protected configuration, rejected tokens, failed visits, simultaneous cancellation, and stale and unavailable states. Contrast, labels and sideways scrolling are checked in both themes at 360 and 1280 pixels.
 
 ## Known limitations
 
@@ -139,4 +154,5 @@ BrowserTests verifies authorisation, validation, a restart with a lower maximum 
 - The interface cannot change the seed, page limit or depth of an existing job. Cancel it and add the site again.
 - Jobs created before migration 5 show unknown visits and start times.
 - Exclusions match path prefixes only. They do not support wildcards or query strings.
+- No large crawl of the live public web has been measured. [Issue 82](https://github.com/bolorundurowb/hearth-search/issues/82) tracks capacity.
 - No screen-reader review has been carried out.

@@ -266,6 +266,15 @@
         </dl>
       </section>
       <section>
+        <h2 id="discovered-hosts">{{ t('Discovered hosts') }} · {{ count(d.hostCount) }}</h2>
+        @if (d.hostCount > d.hosts.length) { <p>{{ t('Hosts with the most accepted URLs are shown.') }}</p> }
+        <dl class="hosts" aria-labelledby="discovered-hosts">
+          @for (h of d.hosts; track h.host) {
+            <dt>{{ h.host }}</dt><dd>{{ count(h.accepted) }} {{ t('accepted URLs') }} · {{ count(h.due) }} {{ t('due now') }}</dd>
+          }
+        </dl>
+      </section>
+      <section>
         <h2>{{ t('Failure details') }}</h2>
         @for (f of d.failures; track $index) {
           <p>{{ t(reason(f.reason)) }}<small>{{ f.host }} · {{ when(f.occurred) }}</small></p>

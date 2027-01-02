@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net;
 using HearthSearch.Api;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -245,6 +247,122 @@ public sealed class CrawlFrontierTests : IDisposable
         static Task<ExtractedPage> Page(CrawlLease lease, params string[] links) =>
             new AngleSharpPageExtractor(new UrlNormalizer()).ExtractAsync(lease.Url,
                 string.Concat(links.Select(link => $"<a href='{link}'>Next</a>")), Token);
+    }
+
+    [Fact]
+    public async Task SiteScopedJobsStoredBeforeOpenWebCrawlsKeepTheirScope()
+    {
+        await using (var frontier = OpenFrontier())
+            await frontier.CreateJobAsync("job", Job("https://a.test/"), Token);
+        using (var connection = DatabaseConnection.Open(DatabasePath))
+            DatabaseConnection.Execute(connection, """
+                UPDATE crawl_jobs SET limits = '{"MaximumPages":100,"MaximumDepth":3}', scope =
+                '{"AllowedHosts":["a.test"],"IncludeSubdomains":false,"AllowExternal":false,"FirstVisit":null,"IntervalHours":24,"ExcludedPaths":["/private/"]}'
+                """);
+
+        await using var upgraded = OpenFrontier();
+        var definition = (await upgraded.GetJobAsync("job", Token))!.Definition;
+        Ensure.Must(definition.Scope.AllowExternal).BeFalse();
+        Ensure.Must(definition.Scope.ExcludedHosts).BeEmpty();
+        Ensure.Must(definition.Limits).Be(new CrawlLimits(100, 3));
+
+        var seed = (await upgraded.LeaseAsync(1, Token)).RequireSingle();
+        var page = await new AngleSharpPageExtractor(new UrlNormalizer()).ExtractAsync(seed.Url,
+            "<a href='https://b.test/'>Away</a><a href='/private/x'>Private</a><a href='/next'>Next</a>", Token);
+        Ensure.Must(await upgraded.SaveAsync(seed, new(FetchOutcome.Ok, seed.Url), page, Token)).BeTrue();
+        Ensure.Must((await upgraded.LeaseAsync(10, Token)).RequireSingle().Url).Be(new Uri("https://a.test/next"));
+    }
+
+    [Fact]
+    public async Task ProgressReportsTheLargestDiscoveredHosts()
+    {
+        await using var frontier = OpenFrontier();
+        var scope = new CrawlScope([], AllowExternal: true);
+        await frontier.CreateJobAsync("job", new CrawlJobDefinition([new Uri("https://seed.test/")],
+            scope, new CrawlLimits(100, null)), Token);
+        await frontier.CreateJobAsync("other", Job("https://unrelated.test/"), Token);
+        await frontier.EnqueueAsync("job", Enumerable.Range(10, 12).Select(i => Entry($"https://h{i}.test/", 1))
+            .Concat([Entry("https://h21.test/more", 1),
+                new FrontierEntry(new Uri("https://h21.test/later"), 1, DueAt: time.GetUtcNow().AddHours(1))])
+            .ToArray(), Token);
+
+        var progress = (await frontier.ProgressAsync("job", Token))!;
+        Ensure.Must(progress.HostCount).Be(13);
+        Ensure.Must(progress.Due).Be(14L);
+        Ensure.Must(progress.Hosts.Count).Be(10);
+        Ensure.Must(progress.Hosts[0]).Be(new HostProgress("h21.test", 3, 2));
+        Ensure.Must(progress.Hosts[1]).Be(new HostProgress("h10.test", 1, 1));
+
+        Ensure.Must(await frontier.EditAsync("job",
+            new CrawlScope(["seed.test"], AllowExternal: true) { ExcludedHosts = ["h21.test"] }, Token)).BeTrue();
+        progress = (await frontier.ProgressAsync("job", Token))!;
+        Ensure.Must(progress.HostCount).Be(12);
+        Ensure.Must(progress.Due).Be(12L);
+        Ensure.Must(progress.Hosts.Any(host => host.Host == "h21.test")).BeFalse();
+    }
+
+    [Fact]
+    public async Task HostedOpenWebCrawlAppliesPoliciesOnNewHostsAcrossRestartAndCancellation()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        crawling.PerHostMinimumDelay = TimeSpan.Zero;
+        var web = new StubWeb();
+
+        await using (var frontier = OpenFrontier())
+        {
+            await frontier.CreateJobAsync("job", new CrawlJobDefinition([new Uri("https://seed.test/")],
+                new CrawlScope([], AllowExternal: true) { ExcludedHosts = ["excluded.test"] },
+                new CrawlLimits(50, null)), token);
+            await CrawlAsync(frontier, async () =>
+            {
+                await web.Held.Task.WaitAsync(token);
+                while ((await frontier.ProgressAsync("job", token))!.Failures.Count < 3)
+                    await Task.Delay(10, token);
+            });
+
+            var failures = (await frontier.ProgressAsync("job", token))!.Failures
+                .Select(failure => $"{failure.Host} {failure.Reason}").Order(StringComparer.Ordinal).ToArray();
+            Ensure.Must(failures).BeSequenceEqual([
+                "internal.test BlockedByPolicy", "redirect.test BlockedByPolicy", "robots.test BlockedByRobots"]);
+        }
+
+        // The page that was being fetched at shutdown leads to another new host after the restart.
+        web.Hold = false;
+        await using var restarted = OpenFrontier();
+        await CrawlAsync(restarted, async () =>
+        {
+            while ((await restarted.ProgressAsync("job", token))!.Visits < 3)
+                await Task.Delay(10, token);
+        });
+        var progress = (await restarted.ProgressAsync("job", token))!;
+        Ensure.Must(progress.Hosts.Select(host => host.Host).ToArray()).BeSequenceEqual([
+            "internal.test", "last.test", "open.test", "redirect.test", "robots.test", "seed.test"]);
+        Ensure.Must(progress.Job.Status).Be(CrawlJobStatus.Running);
+
+        Ensure.Must(await restarted.CancelJobAsync("job", token)).BeTrue();
+        time.Advance(crawling.RefreshInterval);
+        Ensure.Must(await restarted.LeaseAsync(10, token)).BeEmpty();
+
+        var requested = web.Requests.Distinct().ToArray();
+        Ensure.Must(requested).Contain("https://robots.test/robots.txt");
+        Ensure.Must(requested).Contain("https://last.test/");
+        foreach (string refused in new[] { "https://robots.test/", "https://internal.test/", "https://excluded.test/" })
+            Ensure.Must(requested.Contains(refused)).BeFalse();
+
+        async Task CrawlAsync(AsyncCrawlFrontier frontier, Func<Task> finished)
+        {
+            using var client = new HttpClient(web, disposeHandler: false);
+            using var limiter = new HostRateLimiter(crawling, TimeProvider.System);
+            var fetcher = new CrawlHttpFetcher(client, crawling, new DestinationValidator(crawling, web),
+                new RobotsPolicy(client, crawling, time), limiter, time);
+            using var worker = new CrawlWorker(frontier, fetcher, new AngleSharpPageExtractor(new UrlNormalizer()),
+                Options.Create(crawling), NullLogger<CrawlWorker>.Instance);
+            await worker.StartAsync(token);
+            await finished();
+            await worker.StopAsync(token);
+        }
     }
 
     [Fact]
@@ -559,6 +677,47 @@ public sealed class CrawlFrontierTests : IDisposable
             Task.FromResult(FirstAttempt.TrySetResult()
                 ? new FetchResult(FetchOutcome.RateLimited, request.Url, RetryAfter: TimeSpan.FromMinutes(10))
                 : new FetchResult(FetchOutcome.Ok, request.Url, Content: "<p>success"u8.ToArray()));
+    }
+
+    private sealed class StubWeb : HttpMessageHandler, IDnsResolver
+    {
+        public ConcurrentQueue<string> Requests { get; } = new();
+        public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public volatile bool Hold = true;
+
+        public Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellationToken) =>
+            Task.FromResult(new[] { IPAddress.Parse(host == "internal.test" ? "10.0.0.5" : "93.184.216.34") });
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            Requests.Enqueue(url);
+            if (url == "https://open.test/" && Hold)
+            {
+                Held.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            if (url == "https://redirect.test/")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://internal.test/");
+                return redirect;
+            }
+
+            string? body = url switch
+            {
+                "https://robots.test/robots.txt" => "User-agent: *\nDisallow: /",
+                "https://seed.test/" => string.Concat(new[] { "open", "robots", "internal", "redirect", "excluded" }
+                    .Select(host => $"<a href='https://{host}.test/'>{host}</a>")),
+                "https://open.test/" => "<a href='https://last.test/'>Last</a>",
+                "https://last.test/" => "<p>Last page",
+                _ => null
+            };
+            return body is null
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        }
     }
 
     private AsyncCrawlFrontier OpenFrontier() => new(new DatabaseOptions { Path = DatabasePath }, crawling, time);

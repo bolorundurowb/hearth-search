@@ -80,6 +80,7 @@ textarea { resize: vertical; }
 .danger { color: var(--hearth-error); }
 dl { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
 dd { margin: 0; }
+.hosts dt::first-letter { text-transform: none; }
 .table { overflow-x: auto; margin: 12px 0; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: end; padding: 10px 8px; border-bottom: 1px solid var(--line); overflow-wrap: normal; }

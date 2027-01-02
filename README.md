@@ -6,7 +6,7 @@
 
 Hearth Search is a self-hosted search engine. An operator starts from seed URLs, and a public-web crawl follows eligible links onto other hosts so the instance builds its own private index. Search those pages, images and videos from your browser or through a JSON API. You can keep searching while the index updates or rebuilds.
 
-A single instance cannot copy the entire internet. It gathers as much public information as its crawl budget, robots rules, storage and hardware allow. See [issue 106](https://github.com/bolorundurowb/hearth-search/issues/106).
+A single instance cannot copy the entire internet. It gathers as much public information as its crawl budget, robots rules, storage and hardware allow. See [crawl administration](docs/features/crawl-administration.md#crawl-budget) for the budget.
 
 ## What works today
 

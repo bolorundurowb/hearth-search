@@ -2,7 +2,7 @@
 
 Start with the [setup instructions](../README.md#development) to build the solution. The [architecture](architecture.md) explains how the modules fit together. The [technical plan](technical-plan.md) covers design decisions, performance targets and delivery phases.
 
-Hearth Search builds a private crawled index of the public web from seed URLs. A single instance cannot copy the entire internet. Remaining open-web work is tracked in [issue 106](https://github.com/bolorundurowb/hearth-search/issues/106).
+Hearth Search builds a private crawled index of the public web from seed URLs. A single instance cannot copy the entire internet. See [crawl administration](features/crawl-administration.md) to start a crawl and set its budget.
 
 ## Running Hearth Search
 
