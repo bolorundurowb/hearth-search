@@ -162,7 +162,7 @@ public sealed class SearchService : ISearchService
             return Response(returned, returned.Length, capped || media.Count > returned.Length);
         }
 
-        var ranked = reranker.Rerank(searcher, matches.ScoreDocs, cancellationToken);
+        var ranked = reranker.Rerank(searcher, matches.ScoreDocs, parsed, cancellationToken);
         if (options.NearDuplicateDistance >= 0)
         {
             var hashes = new HashSet<string>(StringComparer.Ordinal);

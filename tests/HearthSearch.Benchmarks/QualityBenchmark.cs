@@ -34,8 +34,9 @@ internal static class QualityBenchmark
             foreach (var (name, options) in new (string, SearchOptions)[]
             {
                 ("BM25", new() { TextWeight = 1, AuthorityWeight = 0, FreshnessWeight = 0, CacheCapacity = 0, ProximityBoost = 0, DomainResultLimit = 0, NearDuplicateDistance = -1 }),
-                ("Reranker", new() { CacheCapacity = 0, ProximityBoost = 0, DomainResultLimit = 0, NearDuplicateDistance = -1 }),
-                ("Quality", new() { CacheCapacity = 0 })
+                ("Reranker", new() { IntentRankingEnabled = false, CacheCapacity = 0, ProximityBoost = 0, DomainResultLimit = 0, NearDuplicateDistance = -1 }),
+                ("Fixed", new() { CacheCapacity = 0, IntentRankingEnabled = false }),
+                ("Adaptive", new() { CacheCapacity = 0 })
             })
             {
                 var service = new SearchService(source, options, TimeProvider.System);
