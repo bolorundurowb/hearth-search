@@ -80,11 +80,12 @@ All endpoints need the administration token. Responses are not cached.
   "includeSubdomains": false,
   "allowExternal": false,
   "exclusions": ["/private/"],
+  "excludedHosts": ["ads.example.net"],
   "nextVisit": "2027-01-02T08:00:00Z"
 }
 ```
 
-Only `seed` is required. Without `intervalHours`, the job uses `Crawling:RefreshInterval`. Set `allowExternal` to `true` to follow eligible public links onto other hosts. Existing jobs keep the scope stored when they were created. Schedule edits keep that stored external-host setting.
+Only `seed` is required. Without `intervalHours`, the job uses `Crawling:RefreshInterval`. Set `allowExternal` to `true` to follow eligible public links onto other hosts. `excludedHosts` refuses those hosts and their subdomains, including after redirects. Existing jobs keep the scope stored when they were created. Schedule edits keep that stored external-host setting.
 
 ## Stored data
 

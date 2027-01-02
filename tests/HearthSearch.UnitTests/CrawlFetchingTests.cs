@@ -142,6 +142,30 @@ public sealed class CrawlFetchingTests
     }
 
     [Fact]
+    public async Task FetcherBlocksRedirectsOntoExcludedHosts()
+    {
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/robots.txt")
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (request.RequestUri.AbsolutePath == "/to-external")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://blocked.test/landing");
+                return redirect;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") };
+        });
+
+        using var fetcher = CreateFetcher(handler);
+        var scope = new CrawlScope(["example.org"], AllowExternal: true) { ExcludedHosts = ["blocked.test"] };
+        var result = await fetcher.Fetcher.FetchAsync(
+            new FetchRequest(new Uri("https://example.org/to-external"), Scope: scope), Token);
+
+        Ensure.Must(result.Outcome).Be(FetchOutcome.BlockedByPolicy);
+    }
+
+    [Fact]
     public async Task FetcherFollowsPublicRedirectsWhenExternalHostsAreAllowed()
     {
         var handler = new StubHttpHandler(request =>
