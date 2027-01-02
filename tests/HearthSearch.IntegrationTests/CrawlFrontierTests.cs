@@ -158,6 +158,31 @@ public sealed class CrawlFrontierTests : IDisposable
     }
 
     [Fact]
+    public async Task ExcludedHostsStayOutOfOpenWebJobsAndCanReturnAfterRestart()
+    {
+        var scope = new CrawlScope(["a.test"], AllowExternal: true)
+        {
+            IntervalHours = 6,
+            ExcludedHosts = ["blocked.test"]
+        };
+        await using (var frontier = OpenFrontier())
+        {
+            await frontier.CreateJobAsync("job", new CrawlJobDefinition([new Uri("https://a.test/")],
+                scope, new CrawlLimits(10, 2)), Token);
+            Ensure.Must(await frontier.EnqueueAsync("job",
+            [
+                Entry("https://ok.test/", 1), Entry("https://blocked.test/", 1), Entry("https://sub.blocked.test/", 1)
+            ], Token)).Be(1);
+            var unrestricted = scope with { ExcludedHosts = [] };
+            Ensure.Must(await frontier.EditAsync("job", unrestricted, Token)).BeTrue();
+            Ensure.Must(await frontier.EnqueueAsync("job", [Entry("https://blocked.test/", 1)], Token)).Be(1);
+        }
+
+        await using var restarted = OpenFrontier();
+        Ensure.Must((await restarted.GetJobAsync("job", Token))!.Definition.Scope.ExcludedHosts).BeEmpty();
+    }
+
+    [Fact]
     public async Task OpenWebJobsEnqueuePublicLinksAndKeepSiteScopedJobsOnTheSeedHost()
     {
         await using var frontier = OpenFrontier();

@@ -17,12 +17,17 @@ public sealed record CrawlScope(
     public DateTimeOffset? FirstVisit { get; init; }
     public int? IntervalHours { get; init; }
     public string[] ExcludedPaths { get; init; } = [];
+    public string[] ExcludedHosts { get; init; } = [];
 
     public static CrawlScope SeedHosts { get; } = new([]);
 
     public bool Allows(Uri url)
     {
         if (ExcludedPaths.Any(prefix => url.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal)))
+            return false;
+        if (ExcludedHosts.Any(host =>
+            string.Equals(url.IdnHost, host, StringComparison.OrdinalIgnoreCase) ||
+            url.IdnHost.EndsWith("." + host, StringComparison.OrdinalIgnoreCase)))
             return false;
         if (AllowExternal)
         {
