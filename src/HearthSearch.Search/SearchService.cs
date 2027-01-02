@@ -17,7 +17,7 @@ public sealed class SearchService : ISearchService
     internal static readonly Sort StableOrder = new(
         SortField.FIELD_SCORE, new SortField(IndexFields.Id, SortFieldType.STRING));
 
-    
+
 
     private static readonly HashSet<string> WebFields =
         [IndexFields.Title, IndexFields.Url, IndexFields.Body, IndexFields.Favicon];
@@ -145,11 +145,11 @@ public sealed class SearchService : ISearchService
         {
             var hashes = new HashSet<string>(StringComparer.Ordinal);
             var fingerprints = new List<ulong>();
-            
+
             ranked = ranked.Where(candidate =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                
+
                 string? hash = candidate.ContentHash;
                 ulong? fingerprint = candidate.SimHash;
                 if (hash is not null && hashes.Contains(hash) ||
