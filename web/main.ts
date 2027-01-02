@@ -18,6 +18,7 @@ import { Landscape } from './landscape';
 import { FormsModule } from '@angular/forms';
 import { distinctUntilChanged, tap } from 'rxjs';
 import { Device, Entry, Filters, filtersOf, Kind, kinds, webUrl } from './device';
+import { rank } from './ranking';
 import { date, locale, number, setLocale, t } from './locale';
 interface Engine {
   name: string;
@@ -171,7 +172,8 @@ class Search {
         takeUntilDestroyed(),
       )
       .subscribe((items) => {
-        if (document.activeElement === this.input().nativeElement) this.suggestions.set(items);
+        if (document.activeElement !== this.input().nativeElement) return;
+        this.suggestions.set(this.device.personal ? rank(items, this.query.value, this.device.recent) : items);
       });
 
     inject(ActivatedRoute)
@@ -304,7 +306,7 @@ class Search {
   reset() {
     this.device.defaults = {};
     this.device.write('defaults', {});
-    this.device.write('remember', this.device.history = false);
+    this.device.record(false);
     this.device.write('keys', this.device.shortcuts = true);
     this.setLanguage('en-NG');
     this.selectMode('local');

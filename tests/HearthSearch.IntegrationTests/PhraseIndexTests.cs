@@ -16,6 +16,8 @@ public sealed class PhraseIndexTests : IDisposable
     public PhraseIndexTests() =>
         source = new LuceneSearcherSource(new IndexingOptions { Path = directory.FullName });
 
+    private static readonly DateTimeOffset Now = new(2027, 1, 2, 0, 0, 0, TimeSpan.Zero);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -39,6 +41,46 @@ public sealed class PhraseIndexTests : IDisposable
 
         Ensure.Must(index.Next(["wood"], "").Select(next => (next.Word, next.Pages)))
             .BeSequenceEqual([("fire", 3), ("pile", 2)]);
+    }
+
+    [Theory]
+    [InlineData(30, "fire", "stove", "ash")] // new pages lift a phrase above an older, more common one
+    [InlineData(0, "stove", "fire", "ash")] // page counts alone
+    public async Task RecentPagesCountForMoreUnlessDecayIsOff(double halfLife, params string[] expected)
+    {
+        for (int i = 0; i < 6; i++)
+            Upsert(Page($"old-{i}", "wood stove") with { UpdatedAt = Now.AddDays(-365).ToUnixTimeMilliseconds() });
+        for (int i = 0; i < 3; i++)
+            Upsert(Page($"new-{i}", "wood fire") with { UpdatedAt = Now.AddDays(-1).ToUnixTimeMilliseconds() });
+        for (int i = 0; i < 2; i++)
+            Upsert(Page($"undated-{i}", "wood ash") with { UpdatedAt = 0 });
+        source.Current.Refresh(Token);
+        var service = await ReadyAsync("wood ", "wood stove",
+            new SearchOptions { SuggestionHalfLifeDays = halfLife }, new FixedTime());
+
+        Ensure.Must(await Suggest(service, "wood ")).BeSequenceEqual(expected.Select(word => "wood " + word));
+    }
+
+    [Fact]
+    public void AnIndexOfOldPagesKeepsItsOrder()
+    {
+        var decay = new PopularityDecay(30, Now);
+        var counter = new PhraseCounter(source.Analyzer);
+        for (int i = 0; i < 5; i++)
+            counter.AddPage([i < 2 ? "wood ash" : "wood stove"], decay.Weight(Now.AddYears(-20 + i).ToUnixTimeMilliseconds()));
+
+        Ensure.Must(Words(counter.ToIndex(), ["wood"])).BeSequenceEqual(["stove", "ash"]);
+    }
+
+    [Fact]
+    public void DecayIsBoundedForUnknownAndFutureTimes()
+    {
+        var decay = new PopularityDecay(30, Now, MinimumWeight: 0);
+
+        Ensure.Must(decay.Weight(Now.AddDays(-30).ToUnixTimeMilliseconds())).Be(0.5f);
+        Ensure.Must(decay.Weight(Now.AddDays(30).ToUnixTimeMilliseconds())).Be(1f);
+        Ensure.Must(decay.Weight(0)).Be(0f);
+        Ensure.Must(PopularityDecay.None.Weight(0)).Be(1f);
     }
 
     [Theory]
@@ -197,9 +239,10 @@ public sealed class PhraseIndexTests : IDisposable
         service.SuggestAsync(new SuggestionRequest(query), Token);
 
     // Nothing else suggests a next word, so its appearance shows that the first build has finished.
-    private async Task<SearchService> ReadyAsync(string query, string expected)
+    private async Task<SearchService> ReadyAsync(
+        string query, string expected, SearchOptions? options = null, TimeProvider? time = null)
     {
-        var service = new SearchService(source, new SearchOptions(), TimeProvider.System);
+        var service = new SearchService(source, options ?? new SearchOptions(), time ?? TimeProvider.System);
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (!(await Suggest(service, query)).Contains(expected))
         {
@@ -228,6 +271,11 @@ public sealed class PhraseIndexTests : IDisposable
 
     private static IndexedDocument Page(string id, string body) =>
         new(id, 1, $"https://example.org/{id}", "", body, [], "en", 100, 0, []);
+
+    private sealed class FixedTime : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     public void Dispose()
     {

@@ -58,7 +58,10 @@
     <div class="panel">
       <h2>{{ t('Privacy and data') }}</h2>
       <label>{{ t('Record recent searches') }} <input type="checkbox" [(ngModel)]="device.history"
-        (change)="device.write('remember',device.history)" /></label>
+        (change)="device.record(device.history)" /></label>
+      <label>{{ t('Personalise suggestions') }} <input type="checkbox" [(ngModel)]="device.personal"
+        [disabled]="!device.history" aria-describedby="personal-help" (change)="device.write('personal',device.personal)" /></label>
+      <small id="personal-help">{{ t('Uses recorded searches to order suggestions in this browser. Nothing extra is sent.') }}</small>
       <button (click)="library.showModal()">{{ t('Saved and recent') }}</button>
       <details><summary>{{ t('Privacy') }}</summary>
   <p>{{ t('Suggestions use the local index. External search and Local + external send queries to the selected engine through the configured gateway.') }}</p>

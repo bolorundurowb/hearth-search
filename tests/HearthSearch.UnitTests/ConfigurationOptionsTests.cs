@@ -158,13 +158,14 @@ public sealed class ConfigurationOptionsTests
             MaximumConcurrentQueries = 0,
             SuggestionVocabularyLimit = 0,
             SuggestionPageLimit = -1,
+            SuggestionHalfLifeDays = -1,
             CacheCapacity = -1,
             CacheDuration = TimeSpan.Zero,
             AdditionalSafeSearchTerms = new string[501],
             SafeSearchBlockedHosts = ["https://example.org/"],
         };
 
-        Ensure.Must(options.Validate().Count()).Be(9);
+        Ensure.Must(options.Validate().Count()).Be(10);
     }
 
     [Fact]

@@ -28,6 +28,12 @@ if (args is ["--next-words"])
     return;
 }
 
+if (args is ["--recency", .. var recencyOutput] && recencyOutput.Length <= 1)
+{
+    RecencyBenchmark.Run(recencyOutput.FirstOrDefault());
+    return;
+}
+
 if (args is ["--suggestions"])
 {
     SuggestionBenchmark.Run();

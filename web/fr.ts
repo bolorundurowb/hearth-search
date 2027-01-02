@@ -11,6 +11,8 @@ export const french: Readonly<Record<string, string>> = {
   "RTL pseudo-locale": "Pseudo-langue de droite à gauche",
   "SafeSearch": "SafeSearch",
   "Record recent searches": "Enregistrer les recherches récentes",
+  "Personalise suggestions": "Personnaliser les suggestions",
+  "Uses recorded searches to order suggestions in this browser. Nothing extra is sent.": "Classe les suggestions dans ce navigateur selon les recherches enregistrées. Aucun envoi supplémentaire.",
   "Single-key shortcuts": "Raccourcis à une touche",
   "Default search sources": "Sources de recherche par défaut",
   "Choose a source for each category. External searches require permission before sending.": "Choisissez une source par catégorie. Les recherches externes nécessitent votre accord avant tout envoi.",
