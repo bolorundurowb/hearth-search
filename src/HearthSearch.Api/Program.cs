@@ -44,6 +44,9 @@ public static class Program
             }) { MaxResponseContentBufferSize = 2 * 1024 * 1024 },
             services.GetRequiredService<IOptions<BrowserOptions>>().Value, services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<SearchRouter>();
+        builder.Services.AddSingleton(services => new ProviderSettings(
+            services.GetRequiredService<IOptions<DatabaseOptions>>().Value,
+            services.GetRequiredService<IOptions<BrowserOptions>>().Value));
         builder.Services.AddHostedService<DatabaseInitialization>();
         builder.Services.AddSingleton<IAsyncDocumentStorage>(services =>
             new AsyncDocumentStorage(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));

@@ -92,6 +92,62 @@ public sealed class BrowserTests
     }
 
     [Fact]
+    public async Task ProviderChangesPersistAndInvalidatePriorConsent()
+    {
+        using var directory = new TemporaryDirectory();
+        var key = Guid.NewGuid().ToString("N");
+        var token = TestContext.Current.CancellationToken;
+        var disabled = new { name = "Example", enabled = false };
+        var enabled = disabled with { enabled = true };
+        const string search = "search?q=oven%21&mode=live";
+        await using (var app = Build())
+        {
+            using var client = await Connect(app);
+            Ensure.Must((await client.GetAsync("providers", token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+            Ensure.Must((await client.PutAsJsonAsync("providers", disabled, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", key);
+            var list = await client.GetStringAsync("providers", token);
+            Ensure.Must(list.Contains(key) || list.Contains("private-id")).BeFalse();
+            Ensure.Must((await client.PutAsJsonAsync("providers", enabled with { name = "Other" }, token)).StatusCode)
+                .Be(HttpStatusCode.Forbidden);
+            Ensure.Must((await client.PutAsJsonAsync("providers", disabled, token)).StatusCode).Be(HttpStatusCode.OK);
+            await app.StopAsync(token);
+        }
+        await using var restarted = Build();
+        using var second = await Connect(restarted);
+        second.DefaultRequestHeaders.Authorization = new("Bearer", key);
+        second.DefaultRequestHeaders.Add("X-Hearth-Forward", "Example");
+        Ensure.Must((await second.GetStringAsync("settings", token)).Contains("Example")).BeFalse();
+        Ensure.Must((await second.GetAsync(search, token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        Ensure.Must((await second.PutAsJsonAsync("providers", enabled, token)).StatusCode).Be(HttpStatusCode.OK);
+        Ensure.Must((await second.GetAsync(search, token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        var settings = await second.GetFromJsonAsync<System.Text.Json.JsonElement>("settings", token);
+        var engine = settings.GetProperty("engines")[0];
+        Ensure.Must(engine.GetProperty("images").GetBoolean()).BeTrue();
+        Ensure.Must(engine.GetProperty("videos").GetBoolean()).BeFalse();
+        Ensure.Must(engine.ToString().Contains("private-id")).BeFalse();
+        second.DefaultRequestHeaders.Add("X-Hearth-Provider-Revision", engine.GetProperty("revision").GetString());
+        // Bang syntax exercises fallback without contacting a gateway.
+        using var response = await second.GetAsync(search, token);
+        Ensure.Must(response.Headers.GetValues("X-Hearth-Fallback").Single()).Be("local");
+        await restarted.StopAsync(token);
+
+        Microsoft.AspNetCore.Builder.WebApplication Build() => Program.BuildApplication([
+            "--urls", "http://127.0.0.1:0", "--Browser:AdminToken", key,
+            "--Database:Path", Path.Combine(directory.Path, "app.db"), "--Indexing:Path", Path.Combine(directory.Path, "index"),
+            "--Browser:Gateway", "https://gateway.example", "--Browser:AllowForwarding", "true",
+            "--Browser:Engines:0:Name", "Example", "--Browser:Engines:0:Web", "private-id",
+            "--Browser:Engines:0:Images", "private-images"]);
+
+        async Task<HttpClient> Connect(Microsoft.AspNetCore.Builder.WebApplication app)
+        {
+            await app.StartAsync(token);
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.RequireSingle();
+            return new HttpClient { BaseAddress = new Uri(address + "/api/") };
+        }
+    }
+
+    [Fact]
     public async Task HttpContractsValidateInputAndProtectWrites()
     {
         using var directory = new TemporaryDirectory();
@@ -311,6 +367,7 @@ public sealed class BrowserTests
             Ensure.Must((result.Results).RequireSingle().Source).Be("local");
         }
         Ensure.Must(handler.Requests).Be(4);
+        Ensure.Must(provider.Health("Google")).Be("Cooling down");
         await Ensure.ThrowsAsync<OperationCanceledException>(() =>
             provider.WebAsync("Google", new("oven"), new CancellationToken(true)));
     }

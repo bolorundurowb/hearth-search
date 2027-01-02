@@ -101,6 +101,11 @@ before(async () => {
       Browser__Users__1__Name: 'Ola',
       Browser__Users__1__Key: 'operator-0123456789abcdef0123456789abcdef',
       Browser__Users__1__Role: 'operator',
+      Browser__AllowForwarding: 'true',
+      Browser__Gateway: 'https://gateway.example',
+      Browser__Engines__0__Name: 'Example',
+      Browser__Engines__0__Web: 'example',
+      Browser__Engines__0__Images: 'example images',
       Database__Path: join(data, 'hearth.db'),
       Indexing__Path: join(data, 'index'),
       Crawling__AllowedInternalHosts__0: '127.0.0.1',
@@ -135,7 +140,7 @@ const shot = async (page, name) => {
     await page.screenshot({ path: join(process.env.HEARTH_SCREENSHOTS, name + '.png'), fullPage: true });
 };
 const click = async (page, name) => {
-  if (['Sites','Search index','Settings','System','Overview'].includes(name) && await page.locator('.menu').isVisible())
+  if (['Sites','Search index','Providers','Settings','System','Overview'].includes(name) && await page.locator('.menu').isVisible())
     await page.locator('.menu').click();
   await page.getByRole('button', { name, exact: true }).click();
 };
@@ -585,6 +590,9 @@ for (const colorScheme of ['light', 'dark'])
       await click(page, 'Inspect URL');
       await page.getByText('Canonical URL').waitFor();
       await check('index health');
+      await click(page,'Providers');
+      await page.getByRole('button', { name: 'Disable Example' }).waitFor();
+      await check('external providers');
       await click(page,'Settings');
       await page.locator('summary').first().click();
       await check('instance settings');
@@ -592,6 +600,49 @@ for (const colorScheme of ['light', 'dark'])
       await page.getByText('database',{exact:true}).click();
       await check('system');
     });
+
+test('operators disable and restore only approved providers by keyboard', async t => {
+  const page = await open(t, '/#/admin?view=Providers');
+  await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
+  const settings = async () => (await fetch(address + '/api/settings')).json();
+  await page.getByRole('button', { name: 'Disable Example' }).press('Enter');
+  const enable = page.getByRole('button', { name: 'Enable Example' });
+  await enable.waitFor();
+  assert.deepEqual((await settings()).engines, []);
+  page.once('dialog', dialog => dialog.dismiss());
+  await enable.press('Enter');
+  assert.deepEqual((await settings()).engines, []);
+  page.once('dialog', dialog => dialog.accept());
+  await enable.press('Enter');
+  await page.getByText('Engine enabled. Users must consent before forwarding.').waitFor();
+  const [engine] = (await settings()).engines;
+  assert.equal(engine.name, 'Example');
+  assert.ok(engine.revision);
+
+  const search = await open(t, '/#/?q=oven%21');
+  await search.getByLabel('Source', { exact: true }).selectOption('live');
+  await search.getByRole('button', { name: 'Run search' }).click();
+  const allow = search.getByRole('button', { name: 'Allow and search' });
+  await allow.waitFor();
+  const request = search.waitForRequest('**/api/search?*');
+  await allow.click();
+  assert.equal((await request).headers()['x-hearth-provider-revision'], engine.revision);
+  await search.getByText('External search unavailable. Showing local results only.').waitFor();
+
+  // An already-consented tab must not reuse its permission across a disable/enable cycle.
+  await page.getByRole('button', { name: 'Disable Example' }).press('Enter');
+  page.once('dialog', dialog => dialog.accept());
+  await enable.press('Enter');
+  await page.getByText('Engine enabled. Users must consent before forwarding.').waitFor();
+  const rejected = search.waitForResponse(r => r.url().includes('/api/search?') && r.status() === 403);
+  const local = search.waitForResponse(r => r.url().includes('/api/search?') && r.url().includes('mode=local'));
+  await search.getByRole('button', { name: 'Run search' }).click();
+  await Promise.all([rejected, local]);
+  await search.getByLabel('Source', { exact: true }).selectOption('live');
+  await search.getByRole('button', { name: 'Run search' }).click();
+  await allow.waitFor();
+});
 
 test('operators inspect and confirm removal by keyboard', async t => {
   const url = seed + 'guide-1';
