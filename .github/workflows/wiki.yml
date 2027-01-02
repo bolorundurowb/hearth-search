@@ -1,6 +1,12 @@
 name: Sync project wiki
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'docs/wiki/**'
+      - 'scripts/sync-wiki.sh'
+      - '.github/workflows/wiki.yml'
   workflow_dispatch:
 
 permissions:
