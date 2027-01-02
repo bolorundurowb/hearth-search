@@ -6,6 +6,9 @@ import { FormsModule } from '@angular/forms';
 import { Subscription, timer, forkJoin, of } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
+type Provider = { name: string; enabled: boolean; images: boolean; videos: boolean; health: string };
+type Providers = { allowForwarding: boolean; gateway: string | null; engines: Provider[] };
+
 type Defaults = { sitePages: number; siteDepth: number; openWebPages: number };
 type Configuration = Record<string, Record<string, unknown>> & {
   defaults: Defaults;
@@ -75,7 +78,7 @@ export class Admin implements OnDestroy {
   private read?: Subscription;
   private write?: Subscription;
   private polling = timer(5000, 5000).subscribe(() => {
-    if (this.dashboard() && !['Add site','Edit schedule','Settings','System'].includes(this.view) && !document.hidden && !this.busy() && !this.loading()) this.refresh();
+    if (this.dashboard() && !['Add site','Edit schedule','Providers','Settings','System'].includes(this.view) && !document.hidden && !this.busy() && !this.loading()) this.refresh();
   });
   readonly dashboard = signal<Overview | null>(null);
   readonly detail = signal<Progress | null>(null);
@@ -154,7 +157,7 @@ export class Admin implements OnDestroy {
     if (id && /^[a-f0-9]{32}$/.test(id)) this.open(id);
     else if (tab === 'Reports') this.review();
     else if (tab === 'Sites') this.jobs(this.page);
-    else if (tab && ['Search index','Settings','System','Add site'].includes(tab)) this.show(tab);
+    else if (tab && ['Search index','Providers','Settings','System','Add site'].includes(tab)) this.show(tab);
     else if (this.view !== 'Overview') this.show('Overview');
   }
 
@@ -192,6 +195,7 @@ export class Admin implements OnDestroy {
   private get headers() { return { Authorization: 'Bearer ' + this.token }; }
 
   disconnect() {
+    this.providers.set(null);
     this.read?.unsubscribe();
     this.write?.unsubscribe();
     sessionToken = '';
@@ -267,6 +271,8 @@ export class Admin implements OnDestroy {
       if (this.router.serializeUrl(target) !== this.router.url)
         this.router.navigateByUrl(target);
     }
+    this.providers.set(null);
+    if (view === 'Providers') this.loadProviders();
     if (view === 'Settings' || view === 'System') {
       this.defaults = undefined;
       this.configuration.set({});
@@ -293,6 +299,21 @@ export class Admin implements OnDestroy {
       this.editing = '';
       this.form = blank();
     }
+  }
+
+  providers = signal<Providers | null>(null);
+
+  loadProviders() {
+    this.send<Providers>('GET', '/providers', {}, data => this.providers.set(data));
+  }
+
+  toggleProvider(provider: Provider) {
+    const enabled = !provider.enabled;
+    if (enabled && !confirm(t('Allow consented searches through the configured gateway for this engine?') + ' ' + provider.name)) return;
+    this.send<Providers>('PUT', '/providers', { name: provider.name, enabled }, data => {
+      this.providers.set(data);
+      this.message.set(enabled ? 'Engine enabled. Users must consent before forwarding.' : 'Engine disabled for new searches.');
+    });
   }
 
   jobs(page = 1) {
@@ -386,6 +407,9 @@ export class Admin implements OnDestroy {
           if (error.status === 401) {
             this.disconnect();
             this.message.set('Access denied. Check the admin token.');
+          } else if (path === '/providers') {
+            this.providers.set(null);
+            this.message.set(error.status === 403 ? 'This engine is not authorised by the deployment.' : 'Could not verify provider settings. Refresh to try again.');
           } else if (path.startsWith('/configuration')) {
             this.message.set(error.status === 400 ? 'Check the page and depth limits.' : 'Settings unavailable. Reload Settings to check the saved values.');
           } else if (error.status === 409) {

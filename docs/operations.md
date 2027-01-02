@@ -106,6 +106,8 @@ Set values with environment variables such as `Indexing__Path=/data/index`, comm
 
 ### Browser
 
+[Manage authorised engines](features/search-api.md#manage-external-providers) in **Administration → Providers**. Back up the stopped instance before migration 8. Preserve the forwarding and provider revision headers at the reverse proxy.
+
 | Setting | Default | Purpose |
 | --- | ---: | --- |
 | `AdminToken` | unset | Secret for crawl and index administration. All administrative requests are refused when it is unset. |
