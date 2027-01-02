@@ -2,7 +2,7 @@
 
 Use `ISearchService` for web, image and video searches or autocomplete. Each request reads only the local Lucene index, so it needs neither a Turso query nor a call to an external provider.
 
-The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21), [22](https://github.com/bolorundurowb/hearth-search/issues/22) and [77](https://github.com/bolorundurowb/hearth-search/issues/77).
+The implementation covers issues [18](https://github.com/bolorundurowb/hearth-search/issues/18), [20](https://github.com/bolorundurowb/hearth-search/issues/20), [21](https://github.com/bolorundurowb/hearth-search/issues/21), [22](https://github.com/bolorundurowb/hearth-search/issues/22), [77](https://github.com/bolorundurowb/hearth-search/issues/77) and [78](https://github.com/bolorundurowb/hearth-search/issues/78).
 
 The [public HTTP endpoints](search-api.md) default to this local pipeline.
 
@@ -43,7 +43,7 @@ Snippets show the passage that covers the most query words. They are HTML-encode
 
 Spelling corrections apply only to words that do not occur in the index. Words of three or four characters allow one edit, and longer words allow two. The first letter must be correct. Operators and exclusions are kept in `DidYouMean`.
 
-Autocomplete returns up to eight suggestions: recent queries first, then titles and headings, then completions of the last word. History is held in memory for 1,000 scopes with 50 queries each. It is recorded only for successful queries that supply a `PrivacyScope`, is never shared between scopes, and is lost on restart.
+Autocomplete returns up to eight suggestions: recent queries first, then titles and headings, then likely next words, then completions of the last word. Titles leave up to three places for next words when there are any. History is held in memory for 1,000 scopes with 50 queries each. It is recorded only for successful queries that supply a `PrivacyScope`, is never shared between scopes, and is lost on restart.
 
 ### Weighted suggestion index
 
@@ -57,6 +57,20 @@ Completions of the last word come from an in-memory weighted finite-state transd
 - **Privacy:** the index contains only words from crawled pages. Query history is never added to it.
 
 The trace activity `search.suggestions.build` records the duration, word count and size of each build, or the error if it fails. After a failure the previous suggestion index stays in use.
+
+### Next-word suggestions
+
+After a complete word and a space, autocomplete suggests words that often follow it on indexed pages. While a word is being typed, words that fit the context come before general completions.
+
+- **Counts:** a background build counts the pages that contain each sequence of two or three words. Repetition within a page counts once, punctuation ends a sequence, and a sequence must occur on at least two pages.
+- **Ranking:** words that follow the last two typed words come first, ordered by page count. Words that follow only the last one fill the remaining places. An unseen context gives no next word.
+- **Operators:** `site:`, `filetype:`, exclusions and closed quotations end the context. An open quotation continues it.
+- **SafeSearch and deleted pages:** each suggested phrase must occur on at least one live page in the current snapshot. With SafeSearch on, that page must also be one that SafeSearch allows.
+- **Limits:** a build reads up to `SuggestionPageLimit` live pages and the first 20,000 characters of each text field. It counts at most 2,000,000 sequences at once, discarding the rarest, and keeps 500,000. Crawled pages have random identifiers, so the pages read are an even sample of the index.
+- **Refreshing:** builds follow the same schedule as the weighted suggestion index, including the rest of 20 times the build duration. Each batch of 200 pages uses its own snapshot, so a build does not hold up index replacement.
+- **Privacy:** only indexed text is counted. Queries never change the counts.
+
+The trace activity `search.phrases.build` records the duration and the number of retained sequences. Set `SuggestionPageLimit` to zero to turn off next-word suggestions.
 
 ## Images and videos
 
@@ -88,6 +102,7 @@ While crawling publishes changes every second, cached responses are short-lived.
 | `MaximumQueryLength` | 256 | Characters |
 | `MaximumConcurrentQueries` | Logical CPU count | Concurrent searches and suggestion lookups |
 | `SuggestionVocabularyLimit` | 250000 | Most frequent words kept in memory for autocomplete |
+| `SuggestionPageLimit` | 20000 | Pages read to learn which words follow each other; 0 disables next-word suggestions |
 | `CacheCapacity` | 1000 | Cached responses; 0 disables caching |
 | `CacheDuration` | 5 minutes | Maximum age of a cached response |
 | `DefaultSafeSearch` | true | SafeSearch for searches that do not specify a setting |
@@ -148,6 +163,29 @@ Results on 2 January 2027, Windows x64, .NET 10.0.16 and 20 logical processors, 
 
 The scan needs no build and retains no memory. The transducer was adopted because it recovers popular words that the scan misses, at similar or lower latency. The synthetic words are built from syllables, so the quality figures do not predict results on real text.
 
+### Next-word accuracy and cost
+
+```sh
+dotnet run --project tests/HearthSearch.Benchmarks -c Release --no-build --no-restore -- --next-words
+```
+
+Accuracy on 2 January 2027 uses the project documentation, split into 149 training and 38 held-out sections. Each method predicts 2,797 held-out words from the words before them. The figures change when the documentation changes.
+
+| Method | Any suggestion | Correct first | Correct in top three | Correct in top eight |
+| --- | ---: | ---: | ---: | ---: |
+| Most frequent words, ignoring context | 100.0% | 6.6% | 12.7% | 17.4% |
+| One word of context | 72.4% | 9.8% | 14.4% | 17.6% |
+| Two words with fallback | 72.4% | 10.9% | 15.3% | 18.1% |
+
+This is a small technical corpus, so the gain is modest and does not predict accuracy on crawled pages. Context mainly improves the first suggestion.
+
+Cost was measured on Windows x64, .NET 10.0.16 and 20 logical processors, with 10,000 synthetic documents of about 300 words and 500 queries per row. The median build took 1,495 ms, allocated 262 MiB and retained 1,376 KiB for 32,579 sequences.
+
+| Input | Next words off, p50 / p95 | Next words on, p50 / p95 |
+| --- | ---: | ---: |
+| Two words and a space | 0.983 / 1.745 ms | 1.104 / 2.566 ms |
+| Two words and a partial word | 0.758 / 1.467 ms | 1.050 / 1.571 ms |
+
 ## Known limitations
 
 - Newly crawled pages become searchable after the [index worker](lucene-index-schema.md#incremental-indexing) applies the pending changes and refreshes the reader.
@@ -155,6 +193,8 @@ The scan needs no build and retains no memory. The transducer was adopted becaus
 - List-style snippets for procedural questions are not available because the index does not store page lists.
 - Subdomain filters examine every distinct host in the index, so their cost grows with the number of hosts.
 - Words from newly indexed pages reach autocomplete only after a later request has triggered a build and the build has finished.
+- Next-word counts treat all pages equally, so text repeated across one site, such as navigation, can rank highly.
+- Languages written without spaces between words do not get next-word suggestions.
 - Word frequencies include deleted pages until Lucene merges them away. This can affect the order of completions.
 - Words below the `SuggestionVocabularyLimit` cut-off are never completed once the first build has finished.
 - Short misspelt prefixes have many possible corrections, so the intended word is often missing from the eight suggestions.

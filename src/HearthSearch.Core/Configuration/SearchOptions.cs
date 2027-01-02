@@ -41,6 +41,11 @@ public sealed class SearchOptions : IValidatableOptions
     public int SuggestionVocabularyLimit { get; set; } = 250_000;
 
     /// <summary>
+    /// Maximum number of pages read to learn which words follow each other. Zero disables next-word suggestions.
+    /// </summary>
+    public int SuggestionPageLimit { get; set; } = 20_000;
+
+    /// <summary>
     /// Maximum number of cached responses. Zero disables caching.
     /// </summary>
     public int CacheCapacity { get; set; } = 1000;
@@ -119,6 +124,11 @@ public sealed class SearchOptions : IValidatableOptions
         if (SuggestionVocabularyLimit < 1)
         {
             yield return "Search:SuggestionVocabularyLimit must be at least 1.";
+        }
+
+        if (SuggestionPageLimit < 0)
+        {
+            yield return "Search:SuggestionPageLimit must not be negative.";
         }
 
         if (CacheCapacity < 0)
