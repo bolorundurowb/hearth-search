@@ -62,6 +62,8 @@ Set values with environment variables such as `Indexing__Path=/data/index`, comm
 
 ### Crawling
 
+[Administration settings](features/crawl-administration.md#instance-settings) override deployment defaults for new jobs within the configured maximum. Reset them there to return to deployment values.
+
 | Setting | Default | Purpose |
 | --- | ---: | --- |
 | `GlobalFetchConcurrency` | 16 | Pages in progress across all hosts |

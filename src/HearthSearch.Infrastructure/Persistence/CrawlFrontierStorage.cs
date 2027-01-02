@@ -26,6 +26,32 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
 
     private long Now => timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
 
+    private CrawlDefaults DeploymentDefaults =>
+        new(Math.Min(100, options.MaximumPageBudget), 3, options.OpenWebPageBudget);
+
+    public CrawlDefaults Defaults(CancellationToken token) => ReadSnapshot(connection =>
+    {
+        var defaults = DeploymentDefaults;
+        Read(connection, "SELECT site_pages, site_depth, open_web_pages FROM crawl_defaults WHERE id = 1",
+            row => defaults = new(
+                Math.Min(row.GetInt32(0), options.MaximumPageBudget),
+                row.GetInt32(1),
+                Math.Min(row.GetInt32(2), options.MaximumPageBudget)));
+        return defaults;
+    }, token);
+
+    public CrawlDefaults SetDefaults(CrawlDefaults? defaults, CancellationToken token) => Write(connection =>
+    {
+        DatabaseConnection.Execute(connection, "DELETE FROM crawl_defaults WHERE id = 1");
+        token.ThrowIfCancellationRequested();
+        if (defaults == null) return DeploymentDefaults;
+        DatabaseConnection.Execute(connection, """
+            INSERT INTO crawl_defaults(id, site_pages, site_depth, open_web_pages)
+            VALUES(1, $pages, $depth, $budget)
+            """, ("$pages", defaults.SitePages), ("$depth", defaults.SiteDepth), ("$budget", defaults.OpenWebPages));
+        return defaults;
+    }, token);
+
     public CrawlJob CreateJob(string jobId, CrawlJobDefinition definition, CancellationToken cancellationToken) =>
         Write(connection =>
         {

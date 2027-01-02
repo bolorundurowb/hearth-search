@@ -3,6 +3,8 @@ using HearthSearch.Core.Crawling;
 
 namespace HearthSearch.Infrastructure.Persistence;
 
+public sealed record CrawlDefaults(int SitePages, int SiteDepth, int OpenWebPages);
+
 public sealed class AsyncCrawlFrontier : ICrawlFrontier, IAsyncDisposable
 {
     private readonly CrawlFrontierStorage storage;
@@ -21,6 +23,12 @@ public sealed class AsyncCrawlFrontier : ICrawlFrontier, IAsyncDisposable
         // writers would mostly retry conflicts.
         worker = new DatabaseWorkerQueue(1, database.QueueCapacity);
     }
+
+    public Task<CrawlDefaults> DefaultsAsync(CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.Defaults(token), token);
+
+    public Task<CrawlDefaults> SetDefaultsAsync(CrawlDefaults? defaults, CancellationToken token) =>
+        worker.ExecuteAsync(() => storage.SetDefaults(defaults, token), token);
 
     public Task<JobPage> JobsAsync(string site, string state, int page, CancellationToken token) =>
         worker.ExecuteAsync(() => storage.Jobs(site, state, page, token), token);

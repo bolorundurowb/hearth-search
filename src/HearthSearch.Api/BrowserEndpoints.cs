@@ -8,6 +8,7 @@ using HearthSearch.Core.Diagnostics;
 using HearthSearch.Core.Search;
 using HearthSearch.Crawling;
 using HearthSearch.Search;
+using HearthSearch.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
@@ -19,6 +20,8 @@ public static class BrowserEndpoints
         int? IntervalHours = null, bool IncludeSubdomains = false, string[]? Exclusions = null,
         DateTimeOffset? NextVisit = null, string? Sample = null, bool AllowExternal = false,
         string[]? ExcludedHosts = null, string[]? Seeds = null);
+    [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+    public sealed record DefaultsInput(int SitePages, int? SiteDepth, int OpenWebPages);
     public sealed record IndexInput(string Action);
     public sealed record ClickInput(int Rank);
 
@@ -96,24 +99,53 @@ public static class BrowserEndpoints
                 ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
         });
         if (options.AdminToken != null) ReportEndpoints.Map(api, admin);
-        admin.MapGet("/configuration", (IOptions<CrawlingOptions> crawling, IOptions<DatabaseOptions> database,
-            IOptions<IndexingOptions> indexing) => new
+        admin.MapGet("/configuration", async (IOptions<CrawlingOptions> crawling, IOptions<DatabaseOptions> database,
+            IOptions<IndexingOptions> indexing, AsyncCrawlFrontier frontier, CancellationToken token) =>
         {
-            search,
-            crawling = crawling.Value,
-            providers = new
+            var crawl = crawling.Value;
+            var index = indexing.Value;
+            var db = database.Value;
+            return new
             {
-                options.AllowForwarding, gateway = options.Gateway?.Authority,
-                engines = options.Engines.Select(engine => engine.Name), options.TimeoutMs, options.LiveConcurrency
-            },
-            privacy = new { options.ClickMetrics, search.DefaultSafeSearch },
-            database = database.Value,
-            indexing = indexing.Value
+                defaults = await frontier.DefaultsAsync(token),
+                search = new { search.PageSize, search.MaximumQueryLength, search.DefaultSafeSearch, search.DomainResultLimit },
+                crawling = new
+                {
+                    crawl.MaximumPageBudget, crawl.GlobalFetchConcurrency, crawl.PerHostConcurrency,
+                    crawl.PerHostMinimumDelay, crawl.MaximumResponseBytes, crawl.RequestTimeout,
+                    crawl.MaximumRedirects, crawl.MaximumAttempts, crawl.RefreshInterval
+                },
+                providers = new
+                {
+                    options.AllowForwarding, engines = options.AllowForwarding ? options.Engines.Select(e => e.Name) : [],
+                    options.TimeoutMs, options.LiveConcurrency
+                },
+                privacy = new { options.ClickMetrics },
+                database = new { db.BatchSize, db.MaximumBatchBytes, db.FlushInterval, db.ReadWorkers, db.WriteWorkers, db.QueueCapacity },
+                indexing = new { index.RefreshInterval, index.CommitInterval, index.PageRankInterval, index.MaximumUncommittedChanges }
+            };
         });
+        admin.MapPut("/configuration/defaults", async Task<IResult> (DefaultsInput input,
+            IOptions<CrawlingOptions> crawling, AsyncCrawlFrontier frontier, CancellationToken token) =>
+        {
+            int maximum = crawling.Value.MaximumPageBudget;
+            if (input.SitePages < 1 || input.SitePages > maximum || input.OpenWebPages < 1 ||
+                input.OpenWebPages > maximum || input.SiteDepth is not (>= 0 and <= 20))
+                return Results.BadRequest();
+            return Results.Ok(await frontier.SetDefaultsAsync(new(input.SitePages, input.SiteDepth.Value, input.OpenWebPages), token));
+        });
+        admin.MapDelete("/configuration/defaults", (AsyncCrawlFrontier frontier, CancellationToken token) =>
+            frontier.SetDefaultsAsync(null, token));
         CrawlManagementEndpoints.Map(admin);
-        admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, ICrawlFrontier frontier,
+        admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, AsyncCrawlFrontier frontier,
             IUrlNormalizer normalizer, DestinationValidator validator, IOptions<CrawlingOptions> crawling, CancellationToken token) =>
         {
+            var defaults = await frontier.DefaultsAsync(token);
+            input = input with
+            {
+                MaximumPages = input.MaximumPages ?? (input.AllowExternal ? defaults.OpenWebPages : defaults.SitePages),
+                MaximumDepth = input.MaximumDepth ?? (input.AllowExternal ? null : defaults.SiteDepth)
+            };
             if (CrawlManagementEndpoints.Definition(input, normalizer, crawling.Value) is not { } definition)
                 return Results.BadRequest();
             foreach (var seed in definition.Seeds)

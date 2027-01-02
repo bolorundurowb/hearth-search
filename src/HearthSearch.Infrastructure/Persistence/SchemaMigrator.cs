@@ -19,7 +19,13 @@ public static class SchemaMigrator
         )
         """],
         CrawlActivitySchema.Statements,
-        ["ALTER TABLE links ADD COLUMN anchor_text TEXT"]
+        ["ALTER TABLE links ADD COLUMN anchor_text TEXT"],
+        ["""
+        CREATE TABLE crawl_defaults (
+            id INTEGER PRIMARY KEY CHECK (id = 1), site_pages INTEGER NOT NULL,
+            site_depth INTEGER NOT NULL, open_web_pages INTEGER NOT NULL
+        )
+        """]
     ];
 
     public static void Migrate(string path, CancellationToken cancellationToken = default)
