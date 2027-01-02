@@ -43,7 +43,7 @@ Use the supplied stylesheet as the starting point for theme implementation. Appl
 
 Build Hearth Search in C# on .NET 10. One application should serve queries while it crawls the public web from seed URLs and updates its private index. Preserve the search capabilities and browser experience documented in the GhostSearch audit while implementing storage and retrieval independently. Trademark and domain availability have not been checked.
 
-Administration starts a public-web crawl by default. The crawl API keeps a job on the seed host unless `allowExternal` is true. [Issue 106](https://github.com/bolorundurowb/hearth-search/issues/106) tracks the remaining open-web crawl, operator budget and capacity work.
+Administration starts a public-web crawl by default. The crawl API keeps a job on the seed host unless `allowExternal` is true. [Issue 106](https://github.com/bolorundurowb/hearth-search/issues/106) tracks the open-web crawl. Each job has an [operator page budget](features/crawl-administration.md#crawl-budget). Issue 82 tracks capacity measurements.
 
 The [Phase 0 source audit](phase-0/ghostsearch-audit.md) inventories the upstream schema, routes, ranking logic and dependencies. GhostSearch has no declared licence. Hearth Search will implement the required behaviour independently unless compatible reuse permission is established.
 

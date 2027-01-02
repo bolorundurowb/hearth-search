@@ -241,6 +241,7 @@ public sealed class RobotsRules
 public sealed class RobotsPolicy
 {
     private const int MaximumRobotsBytes = 512 * 1024;
+    private const int MaximumCachedOrigins = 10_000;
 
     private readonly HttpClient httpClient;
     private readonly CrawlingOptions options;
@@ -269,7 +270,21 @@ public sealed class RobotsPolicy
 
         var rules = await FetchRulesAsync(url, cancellationToken).ConfigureAwait(false);
         cache[origin] = new CachedEntry(rules, now + options.RobotsCacheDuration);
+        if (cache.Count > MaximumCachedOrigins)
+        {
+            Trim();
+        }
+
         return rules.Evaluate(url);
+    }
+
+    // A public-web crawl keeps finding new origins. Dropped rules are fetched again when needed.
+    private void Trim()
+    {
+        foreach (var entry in cache.ToArray().OrderBy(entry => entry.Value.ExpiresAt).Take(MaximumCachedOrigins / 10))
+        {
+            cache.TryRemove(entry);
+        }
     }
 
     private async Task<RobotsRules> FetchRulesAsync(Uri url, CancellationToken cancellationToken)

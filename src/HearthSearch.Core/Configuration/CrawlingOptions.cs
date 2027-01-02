@@ -25,6 +25,16 @@ public sealed class CrawlingOptions : IValidatableOptions
     public int BoundedStageCapacity { get; set; } = 256;
 
     /// <summary>
+    /// Page budget of a new public-web crawl that does not set its own limit.
+    /// </summary>
+    public int OpenWebPageBudget { get; set; } = 10_000;
+
+    /// <summary>
+    /// Largest page limit that a new crawl may request.
+    /// </summary>
+    public int MaximumPageBudget { get; set; } = 100_000;
+
+    /// <summary>
     /// How long a crawled page may pass before it is scheduled for refresh.
     /// </summary>
     public TimeSpan RefreshInterval { get; set; } = TimeSpan.FromDays(30);
@@ -109,6 +119,16 @@ public sealed class CrawlingOptions : IValidatableOptions
         if (BoundedStageCapacity < 1)
         {
             yield return "Crawling:BoundedStageCapacity must be at least 1.";
+        }
+
+        if (OpenWebPageBudget < 1)
+        {
+            yield return "Crawling:OpenWebPageBudget must be at least 1.";
+        }
+
+        if (MaximumPageBudget < OpenWebPageBudget)
+        {
+            yield return "Crawling:MaximumPageBudget must be at least Crawling:OpenWebPageBudget.";
         }
 
         if (RefreshInterval <= TimeSpan.Zero)

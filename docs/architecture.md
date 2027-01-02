@@ -50,7 +50,7 @@ Persist document updates and corresponding index changes atomically. Cancel queu
 
 ### Crawling and recovery
 
-Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsing and persistence independently and propagate backpressure. Apply destination and redirect validation, robots policies, timeouts, response-size limits and per-host controls. Persist accepted work so jobs can recover across restarts. Jobs with `AllowExternal` enqueue eligible public links on other hosts until the page budget is reached, the job is paused or cancelled, or no eligible URLs remain. Administration starts new jobs with that setting. `POST /api/crawl` accepts `allowExternal` and keeps site-scoped jobs as the API default. Existing jobs keep the scope stored when they were created.
+Use a durable, domain-aware frontier with recoverable leases. Bound fetch, parsing and persistence independently and propagate backpressure. Apply destination and redirect validation, robots policies, timeouts, response-size limits and per-host controls. Persist accepted work so jobs can recover across restarts. Jobs with `AllowExternal` enqueue eligible public links on other hosts until the page budget is reached, the job is paused or cancelled, or no eligible URLs remain. The budget counts accepted URLs, which also bounds the queue, and public-web jobs have no depth limit by default. Administration starts new jobs with that setting. `POST /api/crawl` accepts `allowExternal` and keeps site-scoped jobs as the API default. Existing jobs keep the scope stored when they were created.
 
 ### Indexing and search
 

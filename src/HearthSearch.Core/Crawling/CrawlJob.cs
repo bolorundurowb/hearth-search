@@ -41,8 +41,8 @@ public sealed record CrawlScope(
 }
 
 /// <param name="MaximumPages">Maximum number of URLs the job may accept, including seeds and failed URLs.</param>
-/// <param name="MaximumDepth">Maximum number of links between a seed and an accepted URL.</param>
-public sealed record CrawlLimits(int MaximumPages = 100, int MaximumDepth = 3);
+/// <param name="MaximumDepth">Maximum number of links between a seed and an accepted URL. Null sets no depth limit.</param>
+public sealed record CrawlLimits(int MaximumPages = 100, int? MaximumDepth = 3);
 
 public sealed record CrawlJobDefinition(IReadOnlyList<Uri> Seeds, CrawlScope Scope, CrawlLimits Limits);
 

@@ -204,6 +204,61 @@ public sealed class CrawlFrontierTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenWebCrawlKeepsDiscoveringHostsAcrossPauseAndRestartUntilItsBudget()
+    {
+        const int budget = 60;
+        await using (var frontier = OpenFrontier())
+        {
+            await frontier.CreateJobAsync("job", new CrawlJobDefinition([new Uri("https://h0.test/")],
+                new CrawlScope([], AllowExternal: true), new CrawlLimits(budget, null)), Token);
+            // One new host for each page takes discovery past every site-scoped depth limit.
+            for (int depth = 0; depth < 25; depth++)
+                await Visit(frontier, depth, $"https://h{depth + 1}.test/");
+            Ensure.Must(await frontier.PauseJobAsync("job", Token)).BeTrue();
+        }
+
+        await using var restarted = OpenFrontier();
+        Ensure.Must(await restarted.LeaseAsync(10, Token)).BeEmpty();
+        Ensure.Must(await restarted.ResumeJobAsync("job", Token)).BeTrue();
+        await Visit(restarted, 25, Enumerable.Range(26, 200).Select(i => $"https://h{i}.test/").ToArray());
+
+        await AssertJob(restarted, CrawlJobStatus.Running, new CrawlStatistics(budget, 0, 0, 0, 0));
+        Ensure.Must(await restarted.EnqueueAsync("job", [Entry("https://late.test/", 1)], Token)).Be(0);
+
+        // The budget ends discovery. Accepted pages are still visited.
+        var remaining = await restarted.LeaseAsync(budget, Token);
+        Ensure.Must(remaining.Count).Be(budget - 26);
+        foreach (var lease in remaining)
+            Ensure.Must(await restarted.SaveAsync(lease, new(FetchOutcome.Ok, lease.Url),
+                await Page(lease, lease.Url.AbsoluteUri + "more"), Token)).BeTrue();
+        Ensure.Must(await restarted.LeaseAsync(budget, Token)).BeEmpty();
+        await AssertJob(restarted, CrawlJobStatus.Running, new CrawlStatistics(budget, 0, 0, 0, 0));
+
+        static async Task Visit(AsyncCrawlFrontier frontier, int depth, params string[] links)
+        {
+            var lease = (await frontier.LeaseAsync(10, Token)).RequireSingle();
+            Ensure.Must(lease.Depth).Be(depth);
+            Ensure.Must(lease.Url.AbsoluteUri).Be($"https://h{depth}.test/");
+            Ensure.Must(await frontier.SaveAsync(lease, new(FetchOutcome.Ok, lease.Url), await Page(lease, links), Token)).BeTrue();
+        }
+
+        static Task<ExtractedPage> Page(CrawlLease lease, params string[] links) =>
+            new AngleSharpPageExtractor(new UrlNormalizer()).ExtractAsync(lease.Url,
+                string.Concat(links.Select(link => $"<a href='{link}'>Next</a>")), Token);
+    }
+
+    [Fact]
+    public async Task OpenWebCrawlCompletesWhenNoEligibleUrlsRemain()
+    {
+        await using var frontier = OpenFrontier();
+        await frontier.CreateJobAsync("job", new CrawlJobDefinition([new Uri("https://a.test/")],
+            new CrawlScope([], AllowExternal: true), new CrawlLimits(50, null)), Token);
+        var lease = (await frontier.LeaseAsync(1, Token)).RequireSingle();
+        Ensure.Must(await frontier.FailAsync(lease, false, null, Token)).Be(LeaseFailureResult.Failed);
+        await AssertJob(frontier, CrawlJobStatus.Completed, new CrawlStatistics(0, 0, 0, 1, 0));
+    }
+
+    [Fact]
     public async Task ConcurrentFrontiersDoNotExceedThePageLimitOrShareLeases()
     {
         await using var first = OpenFrontier();

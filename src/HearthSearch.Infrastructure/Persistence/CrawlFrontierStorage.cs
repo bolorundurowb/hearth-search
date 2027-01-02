@@ -341,7 +341,7 @@ internal sealed partial class CrawlFrontierStorage(string path, CrawlingOptions 
             cancellationToken.ThrowIfCancellationRequested();
             if (added >= remaining)
                 break;
-            if (entry.Depth <= definition.Limits.MaximumDepth && IsSupported(entry.Url) &&
+            if (!(entry.Depth > definition.Limits.MaximumDepth) && IsSupported(entry.Url) &&
                 definition.Scope.Allows(entry.Url) && AddEntry(connection, jobId, entry))
                 added++;
         }

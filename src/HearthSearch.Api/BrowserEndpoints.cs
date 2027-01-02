@@ -15,7 +15,7 @@ namespace HearthSearch.Api;
 
 public static class BrowserEndpoints
 {
-    public sealed record CrawlInput(string Seed, int MaximumPages = 100, int MaximumDepth = 3,
+    public sealed record CrawlInput(string Seed, int? MaximumPages = null, int? MaximumDepth = null,
         int? IntervalHours = null, bool IncludeSubdomains = false, string[]? Exclusions = null,
         DateTimeOffset? NextVisit = null, string? Sample = null, bool AllowExternal = false,
         string[]? ExcludedHosts = null, string[]? Seeds = null);
@@ -112,9 +112,9 @@ public static class BrowserEndpoints
         });
         CrawlManagementEndpoints.Map(admin);
         admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, ICrawlFrontier frontier,
-            IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
+            IUrlNormalizer normalizer, DestinationValidator validator, IOptions<CrawlingOptions> crawling, CancellationToken token) =>
         {
-            if (CrawlManagementEndpoints.Definition(input, normalizer) is not { } definition)
+            if (CrawlManagementEndpoints.Definition(input, normalizer, crawling.Value) is not { } definition)
                 return Results.BadRequest();
             foreach (var seed in definition.Seeds)
                 if (!(await validator.ValidateAsync(seed, token)).IsAllowed)

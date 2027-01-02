@@ -277,6 +277,36 @@ public sealed class CrawlFetchingTests
     }
 
     [Fact]
+    public async Task RobotsRulesStayBoundedAsHostsGrow()
+    {
+        var requests = new Dictionary<string, int>();
+        using var client = new HttpClient(new StubHttpHandler(request =>
+        {
+            string host = request.RequestUri!.Host;
+            requests[host] = requests.GetValueOrDefault(host) + 1;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("User-agent: *\nDisallow: /blocked\nCrawl-delay: 7\n"),
+            };
+        }));
+        var time = new SteppingTimeProvider();
+        var robots = new RobotsPolicy(client, new CrawlingOptions(), time);
+
+        for (int i = 0; i <= 10_000; i++)
+            await robots.EvaluateAsync(new Uri($"https://h{i}.test/"), Token);
+        var evicted = await robots.EvaluateAsync(new Uri("https://h0.test/blocked"), Token);
+        var kept = await robots.EvaluateAsync(new Uri("https://h10000.test/blocked"), Token);
+
+        Ensure.Must(requests["h0.test"]).Be(2);
+        Ensure.Must(requests["h10000.test"]).Be(1);
+        foreach (var decision in new[] { evicted, kept })
+        {
+            Ensure.Must(decision.IsAllowed).BeFalse();
+            Ensure.Must(decision.CrawlDelay).Be(TimeSpan.FromSeconds(7));
+        }
+    }
+
+    [Fact]
     public async Task FetcherPropagatesCancellation()
     {
         var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
@@ -307,6 +337,13 @@ public sealed class CrawlFetchingTests
             client.Dispose();
             limiter.Dispose();
         }
+    }
+
+    private sealed class SteppingTimeProvider : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => now += TimeSpan.FromMilliseconds(1);
     }
 
     private sealed class StubDnsResolver(params IPAddress[] addresses) : IDnsResolver
