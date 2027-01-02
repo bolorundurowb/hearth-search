@@ -132,6 +132,7 @@ const click = (page, name) => page.getByRole('button', { name, exact: true }).cl
 
 test('an administrator crawls a site and follows its progress', async (t) => {
   const page = await open(t);
+  await page.getByRole('link', { name: 'Preferences' }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await shot(page, 'settings');
   await page.getByRole('button', { name: 'Administration' }).click();
@@ -264,6 +265,7 @@ test('the keyboard alone reaches search, suggestions and dialogs', async (t) => 
   await page.keyboard.press('Enter');
   await page.getByRole('link', { name: 'Service manual' }).waitFor();
 
+  await page.getByRole('link', { name: 'Preferences' }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Search settings' });
@@ -344,12 +346,12 @@ test('theme and SafeSearch choices survive a reload', async (t) => {
   await page.getByRole('button', { name: 'Dark' }).click();
   const dark = await background(page);
   assert.notEqual(dark, light);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Preferences' }).click();
   await page.getByLabel('SafeSearch').uncheck();
   await page.reload();
   await page.getByRole('button', { name: 'Change theme, currently dark' }).waitFor();
   assert.equal(await background(page), dark);
-  assert.equal(await page.locator('dialog input[type=checkbox]').isChecked(), false);
+  assert.equal(await page.getByLabel('SafeSearch').isChecked(), false);
 
   const system = await open(t, '/', { colorScheme: 'dark' });
   assert.equal(await background(system), dark);
@@ -477,15 +479,18 @@ for (const colorScheme of ['light', 'dark'])
       await page.getByRole('link', { name: 'Preferences' }).click();
       await page.getByRole('heading', { name: 'Search preferences' }).waitFor();
       await check('preferences');
-      await page.getByRole('link', { name: '← Back to search' }).click();
-      for (const name of ['Filters', 'Shortcuts', 'Saved and recent']) {
+      for (const name of ['Search source', 'Privacy']) {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await check('settings');
         await page.getByRole('button', { name, exact: true }).click();
         await check(name);
         await page.keyboard.press('Escape');
       }
-      for (const name of ['Appearance', 'Search source', 'Privacy']) {
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        await check('settings');
+      await page.getByRole('link', { name: '← Back to search' }).click();
+      await page.getByRole('button', { name: /Change theme, currently/ }).click();
+      await check('Appearance');
+      await page.keyboard.press('Escape');
+      for (const name of ['Filters', 'Shortcuts', 'Saved and recent']) {
         await page.getByRole('button', { name, exact: true }).click();
         await check(name);
         await page.keyboard.press('Escape');

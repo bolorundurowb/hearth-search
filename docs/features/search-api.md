@@ -6,9 +6,9 @@ The API serves the [Angular client](web-frontend.md) and JSON on the same origin
 
 | Route | Behaviour |
 | --- | --- |
-| GET /api/settings | Enabled engines, gateway host, query length limit, source link and feature flags. No credentials. |
-| GET /api/search?q=bread | Web search. Optional `type=web\|images\|videos`, `page=1` to 100 for web, `safeSearch=true`, `language` and `mode=local\|live\|blended`. Media uses page 1. Invalid input returns 400. |
-| GET /api/autocomplete?q=br | Local suggestions as a JSON array. Accepts `safeSearch`. No personalised history is collected. |
+| GET /api/settings | Enabled engines, gateway host, query length limit, instance SafeSearch default (`defaultSafeSearch`), source link and feature flags. No credentials. |
+| GET /api/search?q=bread | Web search. Optional `type=web\|images\|videos`, `page=1` to 100 for web, `safeSearch` (the instance `defaultSafeSearch` applies when omitted), `language` and `mode=local\|live\|blended`. Media uses page 1. Invalid input returns 400. |
+| GET /api/autocomplete?q=br | Local suggestions as a JSON array. Accepts `safeSearch`, with the same instance default when omitted. No personalised history is collected. |
 | GET /api/index/status | Public index generation, checkpoint, pending changes, failures and rebuild progress. |
 | POST /api/click | Disabled (404) unless `Browser__ClickMetrics=true`. Accepts `{"rank":1}` for ranks 1–1000. The metric counts top-three and other clicks without URLs or query text. |
 | GET /health/live and /health/ready | [Host checks](solution-scaffold.md). |

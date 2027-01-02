@@ -601,6 +601,9 @@ a:focus-visible {
   outline: 2px solid var(--hearth-info);
 }
 .pref-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: inherit;
   font-weight: 600;
   text-decoration: none;
@@ -671,8 +674,38 @@ main.preferences { margin: 20px auto; }
 .gallery, .library { width: min(92%, 580px); }
 .gallery video, .gallery img { display: block; max-width: 100%; margin: 10px auto; max-height: 40vh; }
 .entry small { display: block; }
-.entry > button { padding-inline: 0; font-size: 18px; color: var(--hearth-info); }
-.entry .row button { min-height: 32px; }
+.library .section-head { margin: 14px 0 6px; }
+.library h3 { margin: 0; font-size: 16px; }
+.library .entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-block: 6px;
+  border-radius: 10px;
+}
+.library .entry-main { min-width: 0; flex: 1; }
+.library .entry-main a, .library .entry-title {
+  display: inline;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hearth-info);
+  text-align: start;
+}
+.library .entry small { font-size: 12px; margin-top: 2px; }
+.library .entry-actions { display: flex; gap: 4px; flex: none; }
+.library .link-btn, .library .entry-actions button {
+  width: auto;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--mut);
+}
+.library .empty { margin: 4px 0 12px; font-size: 14px; }
 [dir=rtl] article button { text-align: start; }
 @media (max-width: 650px) {
   header { justify-content: center; }

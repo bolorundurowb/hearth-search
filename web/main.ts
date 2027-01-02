@@ -30,6 +30,7 @@ interface Settings {
   engines: Engine[];
   gateway: string;
   maximumQueryLength: number;
+  defaultSafeSearch?: boolean;
   clickMetrics: boolean;
 }
 interface Hit {
@@ -111,8 +112,10 @@ class Search {
   thumbnails = false;
 
   constructor() {
+    let storedSafe: string | null = null;
     try {
-      this.safe.setValue(localStorage.getItem('safe') !== 'off');
+      storedSafe = localStorage.getItem('safe');
+      if (storedSafe === 'on' || storedSafe === 'off') this.safe.setValue(storedSafe === 'on');
       this.theme.setValue(localStorage.getItem('theme') || 'system');
     } catch { this.device.unavailable.set(true); }
     this.applyTheme();
@@ -130,6 +133,9 @@ class Search {
     this.http.get<Settings>('/api/settings').subscribe({
       next: (config) => {
         this.config.set(config);
+        if (storedSafe !== 'on' && storedSafe !== 'off' && config.defaultSafeSearch !== undefined) {
+          this.safe.setValue(config.defaultSafeSearch, { emitEvent: false });
+        }
         if (!this.term()) this.usePreference();
       },
       error: () => this.status.set('Service unavailable'),
@@ -282,7 +288,9 @@ class Search {
     this.consent = '';
     this.thumbnails = false;
     this.theme.setValue('system');
-    if (!this.safe.value) this.safe.setValue(true);
+    const defaultSafe = this.config()?.defaultSafeSearch ?? true;
+    try { localStorage.removeItem('safe'); } catch { this.device.unavailable.set(true); }
+    if (this.safe.value !== defaultSafe) this.safe.setValue(defaultSafe, { emitEvent: false });
     this.message.set('Preferences reset');
   }
 

@@ -96,6 +96,13 @@ public sealed class HttpContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SettingsExposeTheInstanceSafeSearchDefault()
+    {
+        var settings = await GetAsync("/api/settings");
+        Assert.True(settings.GetProperty("defaultSafeSearch").GetBoolean());
+    }
+
+    [Fact]
     public async Task InvalidRequestsAndIndexStatusHaveStableResponses()
     {
         string tooLong = new('a', 257);

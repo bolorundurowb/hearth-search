@@ -40,6 +40,11 @@ public sealed class SearchOptions : IValidatableOptions
     public TimeSpan CacheDuration { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
+    /// Whether SafeSearch is enabled by default for searches that do not specify a preference.
+    /// </summary>
+    public bool DefaultSafeSearch { get; set; } = true;
+
+    /// <summary>
     /// Words or phrases blocked by SafeSearch in addition to the built-in list.
     /// </summary>
     public string[] AdditionalSafeSearchTerms { get; set; } = [];
