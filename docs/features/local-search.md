@@ -55,7 +55,7 @@ Thumbnail, duration and favicon values are optional additions to the stored inde
 
 ## SafeSearch
 
-SafeSearch is on by default and applies to web, image and video results, spelling corrections and suggestions. It excludes pages whose title, headings, body or media text contain a blocked word or phrase, and pages on blocked hosts. Media URLs are also checked. One match hides the whole page.
+SafeSearch is on by default for searches that do not specify a setting. Operators set that default with `Search:DefaultSafeSearch`; the browser may override it for searches from that browser through a stored preference. It applies to web, image and video results, spelling corrections and suggestions. It excludes pages whose title, headings, body or media text contain a blocked word or phrase, and pages on blocked hosts. Media URLs are also checked. One match hides the whole page.
 
 The list is applied when querying, so a configuration change needs a restart but no index rebuild. This is a small English word list, not a content classifier. It will miss some explicit material and hide some harmless pages that mention a blocked word.
 
@@ -76,6 +76,7 @@ While crawling publishes changes every second, cached responses are short-lived.
 | `MaximumConcurrentQueries` | Logical CPU count | Concurrent searches and suggestion lookups |
 | `CacheCapacity` | 1000 | Cached responses; 0 disables caching |
 | `CacheDuration` | 5 minutes | Maximum age of a cached response |
+| `DefaultSafeSearch` | true | SafeSearch for searches that do not specify a setting |
 | `AdditionalSafeSearchTerms` | Empty | Added to the built-in list; up to 500 |
 | `SafeSearchBlockedHosts` | Empty | Includes subdomains; up to 500 |
 

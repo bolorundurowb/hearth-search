@@ -31,6 +31,7 @@ public sealed class ConfigurationOptionsTests
         var search = new SearchOptions();
         Assert.Equal(200, search.CandidateCount);
         Assert.Equal(10, search.PageSize);
+        Assert.True(search.DefaultSafeSearch);
         Assert.Empty(search.Validate());
 
         var telemetry = new TelemetryOptions();

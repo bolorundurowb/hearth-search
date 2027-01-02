@@ -41,11 +41,12 @@ public static class BrowserEndpoints
             engines = options.AllowForwarding ? options.Engines : [],
             gateway = options.AllowForwarding ? options.Gateway!.Authority : null,
             source, options.ClickMetrics, search.MaximumQueryLength,
+            defaultSafeSearch = search.DefaultSafeSearch,
             administration = options.AdminToken != null
         });
         api.MapGet("/search", async Task<IResult> (string q, SearchRouter router, HttpContext context,
             CancellationToken token, string type = "web", string mode = "local",
-            int page = 1, bool safeSearch = true, string? language = null,
+            int page = 1, bool? safeSearch = null, string? language = null,
             string? domain = null, string? from = null, string? to = null) =>
         {
             if (string.IsNullOrWhiteSpace(q) || q.Length > search.MaximumQueryLength || language?.Length > 32 ||
@@ -67,14 +68,14 @@ public static class BrowserEndpoints
                 !options.Engines.Any(e => e.Name == engine && e.For(kind) != null)))
                 return Results.StatusCode(403);
 
-            var (response, fallback) = await router.RouteAsync(new(q, kind, page, safeSearch, language, Filters: filters), origin, engine, token);
+            var (response, fallback) = await router.RouteAsync(new(q, kind, page, safeSearch ?? search.DefaultSafeSearch, language, Filters: filters), origin, engine, token);
             context.Response.Headers.CacheControl = "no-store";
             if (fallback) context.Response.Headers["X-Hearth-Fallback"] = "local";
             return Results.Ok(response);
         });
         api.MapGet("/autocomplete", async Task<IResult> (string q, ISearchService service, CancellationToken token,
-            bool safeSearch = true) => q.Length > search.MaximumQueryLength ? Results.BadRequest() :
-            Results.Ok(await service.SuggestAsync(new(q, safeSearch), token)));
+            bool? safeSearch = null) => q.Length > search.MaximumQueryLength ? Results.BadRequest() :
+            Results.Ok(await service.SuggestAsync(new(q, safeSearch ?? search.DefaultSafeSearch), token)));
 
         api.MapPost("/click", IResult (ClickInput input) =>
         {
