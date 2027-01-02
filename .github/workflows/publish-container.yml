@@ -132,6 +132,9 @@ jobs:
         run: bash ./scripts/smoke-test-container.sh "hearth-search:verify-${{ needs.validate.outputs.version }}"
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        env:
+          # setup-trivy checks out aquasecurity/trivy (a SHA-1 repo), which fails if GIT_DEFAULT_HASH=sha256 is inherited.
+          GIT_DEFAULT_HASH: sha1
         with:
           image-ref: hearth-search:verify-${{ needs.validate.outputs.version }}
           format: table
