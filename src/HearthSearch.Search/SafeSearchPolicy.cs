@@ -33,9 +33,15 @@ internal sealed class SafeSearchPolicy
             .Select(ParsedQuery.NormalizeHost)
             .OfType<string>()
             .ToArray();
+        BlockedPages = new CachingWrapperFilter(new QueryWrapperFilter(BlockedQuery()));
     }
 
-    public void AddExclusions(BooleanQuery query)
+    /// <summary>Matches the pages that SafeSearch hides. The result is cached for each immutable index segment.</summary>
+    public Filter BlockedPages { get; }
+
+    public void AddExclusions(BooleanQuery query) => query.Add(BlockedQuery(), Occur.MUST_NOT);
+
+    private BooleanQuery BlockedQuery()
     {
         // Grouped into one clause so that the list does not consume the query's own clause limit.
         var blocked = new BooleanQuery(disableCoord: true);
@@ -49,7 +55,7 @@ internal sealed class SafeSearchPolicy
 
         foreach (string host in blockedHosts)
             blocked.Add(SearchQueryBuilder.HostQuery(host), Occur.SHOULD);
-        query.Add(blocked, Occur.MUST_NOT);
+        return blocked;
     }
 
     public bool Allows(string text)

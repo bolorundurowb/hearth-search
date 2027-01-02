@@ -127,13 +127,13 @@ internal static class SuggestionBenchmark
                 // The first word matches nothing, so titles do not hide the vocabulary completions.
                 const string context = "qqqq ";
                 foreach (string prefix in prefixes.Take(100))
-                    provider.Suggest(searcher, suggestions, context + prefix, [], safe: true, CancellationToken.None);
+                    provider.Suggest(searcher, suggestions, null, context + prefix, [], safe: true, CancellationToken.None);
                 var times = new double[prefixes.Length];
                 double quality = 0;
                 for (int i = 0; i < prefixes.Length; i++)
                 {
                     long started = Stopwatch.GetTimestamp();
-                    var found = provider.Suggest(searcher, suggestions, context + prefixes[i], [], safe: true, CancellationToken.None);
+                    var found = provider.Suggest(searcher, suggestions, null, context + prefixes[i], [], safe: true, CancellationToken.None);
                     times[i] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                     quality += score(prefixes[i], found.Select(text => text[context.Length..]).ToArray());
                 }
