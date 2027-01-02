@@ -69,6 +69,8 @@ Set values with environment variables such as `Indexing__Path=/data/index`, comm
 | `PerHostMinimumDelay` | 500 ms | Shortest time between requests to one host. A longer `Crawl-delay` in robots.txt takes priority. |
 | `ParseWorkers` | Up to 4 | Threads that extract text. Uses the processor count when it is below 4. |
 | `BoundedStageCapacity` | 256 | Fetched pages that may wait for extraction |
+| `OpenWebPageBudget` | 10000 | Page budget of a new public-web crawl that does not set its own limit |
+| `MaximumPageBudget` | 100000 | Largest page limit that a new crawl may request. Must be at least `OpenWebPageBudget`. Collections above 100,000 documents have not been measured. |
 | `RefreshInterval` | 30 days | Time before a page is visited again |
 | `LeaseDuration` | 2 minutes | Time after which an interrupted page can be retried |
 | `MaximumAttempts` | 5 | Attempts before a URL is marked as failed |
@@ -187,7 +189,7 @@ Database migrations run at start-up and are not reversible. An older version ref
 
 To roll back, stop the new version, [restore](#restore) the backup and start the previous version. Anything crawled after the upgrade is lost, so check the new version before you start large crawls.
 
-Hearth Search does not import data from other search engines. A new installation starts empty and is filled by crawling. Administration starts a public-web crawl from the seed URLs you enter. Set a page limit that matches the disk and time you can give the instance. One instance cannot copy the entire internet.
+Hearth Search does not import data from other search engines. A new installation starts empty and is filled by crawling. Administration starts a public-web crawl from the seed URLs you enter. Set a [page budget](features/crawl-administration.md#crawl-budget) that matches the disk and time you can give the instance. One instance cannot copy the entire internet.
 
 ## Known limits
 

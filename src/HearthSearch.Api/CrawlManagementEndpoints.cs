@@ -1,3 +1,4 @@
+using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Crawling;
 using HearthSearch.Core.Indexing;
 using HearthSearch.Crawling;
@@ -7,16 +8,23 @@ using Lucene.Net.Search;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 namespace HearthSearch.Api;
 
 internal static class CrawlManagementEndpoints
 {
-    internal static CrawlJobDefinition? Definition(BrowserEndpoints.CrawlInput input, IUrlNormalizer normalizer)
+    internal static CrawlJobDefinition? Definition(BrowserEndpoints.CrawlInput input, IUrlNormalizer normalizer,
+        CrawlingOptions options)
     {
+        var site = new CrawlLimits();
+        // The page budget ends a public-web crawl, so its default has no depth limit.
+        int pages = input.MaximumPages ??
+            (input.AllowExternal ? options.OpenWebPageBudget : Math.Min(site.MaximumPages, options.MaximumPageBudget));
+        int? depth = input.MaximumDepth ?? (input.AllowExternal ? null : site.MaximumDepth);
         var requested = new[] { input.Seed }.Concat(input.Seeds ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
         if (requested.Length is 0 or > 32 ||
-            input.MaximumPages is < 1 or > 100000 || input.MaximumDepth is < 0 or > 20 ||
+            pages < 1 || pages > options.MaximumPageBudget || input.MaximumDepth is < 0 or > 20 ||
             input.IntervalHours is < 1 or > 8760 || input.Exclusions?.Length > 32 ||
             input.ExcludedHosts?.Length > 32)
             return null;
@@ -46,7 +54,7 @@ internal static class CrawlManagementEndpoints
             ExcludedPaths = paths.Select(path => new Uri("https://example.org" + path).AbsolutePath).Distinct().ToArray(),
             ExcludedHosts = hosts.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
         };
-        return seeds.All(scope.Allows) ? new(seeds, scope, new(input.MaximumPages, input.MaximumDepth)) : null;
+        return seeds.All(scope.Allows) ? new(seeds, scope, new(pages, depth)) : null;
     }
 
     internal static void Map(RouteGroupBuilder admin)
@@ -82,24 +90,29 @@ internal static class CrawlManagementEndpoints
                 progress.Job, progress.Due, progress.Visits, progress.LastVisit, progress.NextVisit, progress.Failures, searchable
             });
         });
-        admin.MapPost("/crawl/preview", IResult (BrowserEndpoints.CrawlInput input, IUrlNormalizer normalizer) =>
+        admin.MapPost("/crawl/preview", IResult (BrowserEndpoints.CrawlInput input, IUrlNormalizer normalizer,
+            IOptions<CrawlingOptions> crawling) =>
         {
-            if (Definition(input, normalizer) is not { } definition || input.Sample is not { Length: > 0 and <= 2048 } ||
+            if (Definition(input, normalizer, crawling.Value) is not { } definition || input.Sample is not { Length: > 0 and <= 2048 } ||
                 normalizer.Normalize(input.Sample) is not { } sample)
                 return Results.BadRequest();
             return Results.Ok(new { matches = definition.Scope.Allows(sample) });
         });
         admin.MapPut("/crawl/{id}/schedule", async Task<IResult> (string id, BrowserEndpoints.CrawlInput input,
-            AsyncCrawlFrontier frontier, IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
+            AsyncCrawlFrontier frontier, IUrlNormalizer normalizer, DestinationValidator validator,
+            IOptions<CrawlingOptions> crawling, CancellationToken token) =>
         {
             var job = await frontier.GetJobAsync(id, token);
             if (job == null) return Results.NotFound();
+            // The stored limits cannot change, so a lower configured maximum must not block a schedule edit.
             var stored = input with
             {
+                MaximumPages = null,
+                MaximumDepth = null,
                 Seed = job.Definition.Seeds[0].AbsoluteUri,
                 Seeds = job.Definition.Seeds.Select(seed => seed.AbsoluteUri).ToArray()
             };
-            if (input.IntervalHours == null || Definition(stored, normalizer) is not { } definition ||
+            if (input.IntervalHours == null || Definition(stored, normalizer, crawling.Value) is not { } definition ||
                 !(await validator.ValidateAsync(definition.Seeds[0], token)).IsAllowed)
                 return Results.BadRequest();
             if (!string.IsNullOrWhiteSpace(input.Seed) &&

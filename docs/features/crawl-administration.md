@@ -7,7 +7,7 @@ Operators use the administration page to make an empty instance searchable, chec
 1. Set `Browser__AdminToken` to a random secret of at least 32 characters and restart the service. Use HTTPS. See the [operations guide](../operations.md).
 2. Open **Administration** from the page header and [connect](../design/administration/connect.png) with the token. The setup instructions appear only when no token is configured.
 3. Select **Set up first crawl** on the [overview](../design/administration/setup.png). The button is available when the instance is ready.
-4. [Enter the starting URL](../design/administration/add-site.png), how often to repeat the crawl and when to start. You can add more starting URLs. Open **Crawl limits and scope** to set a page limit, follow the public web or stay on the seed host, and exclude paths or hosts. Use **Preview match** to test a URL against the scope. A public-web crawl follows eligible links onto other hosts until the page limit is reached. One instance cannot copy the entire internet.
+4. [Enter the starting URL](../design/administration/add-site.png), how often to repeat the crawl and when to start. You can add more starting URLs. Open **Crawl limits and scope** to set a page limit, follow the public web or stay on the seed host, and exclude paths or hosts. Use **Preview match** to test a URL against the scope. A public-web crawl follows eligible links onto other hosts until the page limit is reached. Leave the limits blank to use the [default budget](#crawl-budget). One instance cannot copy the entire internet.
 5. Follow the [job](../design/administration/progress.png) until it reports **First page searchable**.
 
 You can skip setup and resume it later. If a job already exists, resuming opens it. Adding a URL that belongs to a running or paused job also opens that job, and the page explains that the new settings were not applied.
@@ -35,6 +35,25 @@ The [overview](../design/administration/overview.png) shows whether the service 
 Pause, resume and cancel ask for confirmation. If the job changed in the meantime, the page says so and loads the current state. Finished jobs remain in the list after a restart.
 
 Successful pages return to the queue for their next visit, so a recurring job stays in the running state. The page shows such a job as **Scheduled** when no page is due or being fetched. **Due now** counts pages that can be visited immediately, and **Scheduled for later** counts refreshes and retries with a future time. The state filter uses the stored state, so scheduled jobs appear under running.
+
+## Crawl budget
+
+Every job has a page budget that is fixed when the job is created. [Issue 101](https://github.com/bolorundurowb/hearth-search/issues/101) covers the rules for public-web crawls.
+
+| Job | Default page limit | Default depth |
+| --- | --- | --- |
+| Public web | `Crawling:OpenWebPageBudget` (10,000) | No limit |
+| Seed host, with or without subdomains | 100, or `Crawling:MaximumPageBudget` if that is lower | 3 |
+
+A request may set 1 page up to `Crawling:MaximumPageBudget` (100,000 by default) and a depth of 0 to 20. Leaving the depth out of a public-web request removes the depth limit, so the page budget decides when discovery ends.
+
+- The budget counts every URL that the job accepts, including seeds, failed pages and pages excluded later. The queue can therefore never grow past the budget, but the number of searchable pages can be lower.
+- A public-web crawl accepts new URLs until the budget is used, the job is paused or cancelled, or no eligible URLs remain. Links found after the budget is used are not queued.
+- After the budget is used, the job still visits its queued pages and keeps refreshing the pages that it has. It stays in the running state. Job details show the accepted URLs next to the limit.
+- Each job has its own budget. Several jobs together can store more pages than the maximum for one job.
+- There is no storage limit. Choose a page budget that suits the free disk space.
+
+Changing the settings affects new jobs only. Existing jobs keep their stored limits, and their schedules can still be edited after the maximum is lowered.
 
 ## Site schedules
 
@@ -86,7 +105,7 @@ All endpoints need the administration token. Responses are not cached.
 }
 ```
 
-Only `seed` is required. `seeds` may add more starting URLs, up to 32 in total. Duplicate seeds are ignored. Without `intervalHours`, the job uses `Crawling:RefreshInterval`. Set `allowExternal` to `true` to follow eligible public links onto other hosts. `excludedHosts` refuses those hosts and their subdomains, including after redirects. Existing jobs keep the scope stored when they were created. Schedule edits keep that stored external-host setting.
+Only `seed` is required. Without `maximumPages` or `maximumDepth`, the job uses the [default budget](#crawl-budget) for its scope. A `maximumDepth` of `null` in a stored job means that it has no depth limit. `seeds` may add more starting URLs, up to 32 in total. Duplicate seeds are ignored. Without `intervalHours`, the job uses `Crawling:RefreshInterval`. Set `allowExternal` to `true` to follow eligible public links onto other hosts. `excludedHosts` refuses those hosts and their subdomains, including after redirects. Existing jobs keep the scope stored when they were created. Schedule edits keep that stored external-host setting.
 
 ## Stored data
 

@@ -158,7 +158,7 @@
           <dt>{{ t('Next due') }}</dt><dd>{{ d.nextVisit == null ? t('None') : when(d.nextVisit) }} {{ t(job.status === 1 ? '(paused)' : '') }}</dd>
           <dt>{{ t('Repeat') }}</dt><dd>{{ job.definition.scope.intervalHours ? t('Every') + ' ' + interval(job.definition.scope.intervalHours) : t('Instance default') }}</dd>
           <dt>{{ t('Scope') }}</dt><dd>{{ t(job.definition.scope.allowExternal ? 'Public web' : job.definition.scope.includeSubdomains ? 'Host and subdomains' : 'Seed host') }}</dd>
-          <dt>{{ t('Limits') }}</dt><dd>{{ job.definition.limits.maximumPages }} {{ t('pages') }} · {{ t('Depth') }} {{ job.definition.limits.maximumDepth }}</dd>
+          <dt>{{ t('Limits') }}</dt><dd>{{ accepted(job) }} / {{ job.definition.limits.maximumPages }} {{ t('pages') }} · {{ depth(job.definition.limits.maximumDepth) }}</dd>
           <dt>{{ t('Excluded paths') }}</dt><dd>{{ job.definition.scope.excludedPaths.join(', ') || t('None') }}</dd>
           <dt>{{ t('Excluded hosts') }}</dt><dd>{{ (job.definition.scope.excludedHosts || []).join(', ') || t('None') }}</dd>
         </dl>
@@ -210,11 +210,12 @@
         <summary>{{ t('Crawl limits and scope') }}</summary>
         @if (!editing) {
         <div class="pair">
-          <label>{{ t('Page limit') }}<input type="number" name="pages" required min="1" max="100000" [readonly]="!!editing" [(ngModel)]="form.maximumPages" /></label>
-          <label>{{ t('Depth') }}<input type="number" name="depth" required min="0" max="20" [readonly]="!!editing" [(ngModel)]="form.maximumDepth" /></label>
+          <label>{{ t('Page limit') }}<input type="number" name="pages" min="1" [(ngModel)]="form.maximumPages" /></label>
+          <label>{{ t('Depth') }}<input type="number" name="depth" min="0" max="20" [(ngModel)]="form.maximumDepth" /></label>
         </div>
         <small>{{ t('Depth 0 visits the seed only. The page limit includes failed URLs.') }}</small>
-        } @else { <p>{{ form.maximumPages }} {{ t('pages') }} · {{ t('Depth') }} {{ form.maximumDepth }}</p> }
+        <small>{{ t('Leave blank for the defaults: the configured page budget with no depth limit on the public web, or up to 100 pages and depth 3 on a site.') }}</small>
+        } @else { <p>{{ form.maximumPages }} {{ t('pages') }} · {{ depth(form.maximumDepth) }}</p> }
         @if (!editing) {
         <label>{{ t('Scope') }}<select name="scope" [ngModel]="form.allowExternal ? 'web' : form.includeSubdomains ? 'subdomains' : 'host'"
           (ngModelChange)="form.allowExternal = $event === 'web'; form.includeSubdomains = $event === 'subdomains'">

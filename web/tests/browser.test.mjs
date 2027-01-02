@@ -163,6 +163,7 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await click(page, 'Start crawl');
   await page.getByText('Site schedule').waitFor();
   await page.getByText('Public web').waitFor();
+  await page.getByText(/\/ 10000 pages · No depth limit/).waitFor();
   await until(
     'all pages to be searchable',
     async () => (await total('oven')) === guides + 1 && (await total('kilns')) === 1,

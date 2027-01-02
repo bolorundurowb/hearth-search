@@ -26,6 +26,8 @@ public sealed class ConfigurationOptionsTests
         Ensure.Must(crawling.PerHostConcurrency).Be(2);
         Ensure.Must(crawling.ParseWorkers).Be(Math.Min(4, Environment.ProcessorCount));
         Ensure.Must(crawling.BoundedStageCapacity).Be(256);
+        Ensure.Must(crawling.OpenWebPageBudget).Be(10_000);
+        Ensure.Must(crawling.MaximumPageBudget).Be(100_000);
         Ensure.Must(crawling.RefreshInterval).Be(TimeSpan.FromDays(30));
         Ensure.Must(crawling.Validate()).BeEmpty();
 
@@ -107,6 +109,15 @@ public sealed class ConfigurationOptionsTests
         Ensure.Must(options.Validate()).Contain("Crawling:ParseWorkers must be at least 1.");
         Ensure.Must(options.Validate()).Contain("Crawling:BoundedStageCapacity must be at least 1.");
         Ensure.Must(options.Validate()).Contain("Crawling:RefreshInterval must be greater than zero.");
+    }
+
+    [Fact]
+    public void CrawlingOptionsRejectUnusablePageBudgets()
+    {
+        Ensure.Must(new CrawlingOptions { OpenWebPageBudget = 0 }.Validate())
+            .Contain("Crawling:OpenWebPageBudget must be at least 1.");
+        Ensure.Must(new CrawlingOptions { OpenWebPageBudget = 500, MaximumPageBudget = 499 }.Validate())
+            .Contain("Crawling:MaximumPageBudget must be at least Crawling:OpenWebPageBudget.");
     }
 
     [Fact]

@@ -92,6 +92,69 @@ public sealed class BrowserTests
         await app.StopAsync(token);
     }
 
+    [Fact]
+    public async Task CrawlApiAppliesConfiguredPageBudgets()
+    {
+        using var directory = new TemporaryDirectory();
+        var key = Guid.NewGuid().ToString("N");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        var later = DateTimeOffset.UtcNow.AddDays(1);
+        string id;
+        await using (var app = Build(400, 500))
+        {
+            using var client = await Connect(app);
+            var open = await Limits(client, new { seed = "http://127.0.0.1/open", allowExternal = true, nextVisit = later });
+            Ensure.Must(open.Limits.GetProperty("maximumPages").GetInt32()).Be(400);
+            Ensure.Must(open.Limits.GetProperty("maximumDepth").ValueKind).Be(System.Text.Json.JsonValueKind.Null);
+            id = open.Id;
+            var site = await Limits(client, new { seed = "http://127.0.0.1/site", nextVisit = later });
+            Ensure.Must(site.Limits.GetProperty("maximumPages").GetInt32()).Be(100);
+            Ensure.Must(site.Limits.GetProperty("maximumDepth").GetInt32()).Be(3);
+            foreach (int pages in new[] { 0, 501 })
+                Ensure.Must((await client.PostAsJsonAsync("crawl", new { seed = "http://127.0.0.1/x", allowExternal = true, maximumPages = pages }, token)).StatusCode)
+                    .Be(HttpStatusCode.BadRequest);
+            Ensure.Must((await client.PostAsJsonAsync("crawl/preview", new { seed = "http://127.0.0.1/", sample = "https://other.test/", allowExternal = true }, token)).StatusCode)
+                .Be(HttpStatusCode.OK);
+            await app.StopAsync(token);
+        }
+
+        // A lower maximum applies to new jobs only, and does not block schedule edits.
+        await using var restarted = Build(50, 60);
+        using var second = await Connect(restarted);
+        var edit = await second.PutAsJsonAsync($"crawl/{id}/schedule", new { maximumPages = 400, intervalHours = 24, nextVisit = later }, token);
+        Ensure.Must(edit.StatusCode).Be(HttpStatusCode.NoContent);
+        var stored = await second.GetFromJsonAsync<System.Text.Json.JsonElement>("crawl/" + id, token);
+        Ensure.Must(stored.GetProperty("definition").GetProperty("limits").GetProperty("maximumPages").GetInt32()).Be(400);
+        var capped = await Limits(second, new { seed = "http://127.0.0.1/capped", nextVisit = later });
+        Ensure.Must(capped.Limits.GetProperty("maximumPages").GetInt32()).Be(60);
+        await restarted.StopAsync(token);
+
+        Microsoft.AspNetCore.Builder.WebApplication Build(int budget, int maximum) => Program.BuildApplication([
+            "--urls", "http://127.0.0.1:0", "--Browser:AdminToken", key,
+            "--Database:Path", Path.GetRelativePath(Environment.CurrentDirectory, Path.Combine(directory.Path, "app.db")),
+            "--Indexing:Path", Path.Combine(directory.Path, "index"),
+            "--Crawling:AllowedInternalHosts:0", "127.0.0.1",
+            "--Crawling:OpenWebPageBudget", budget.ToString(), "--Crawling:MaximumPageBudget", maximum.ToString()]);
+
+        async Task<HttpClient> Connect(Microsoft.AspNetCore.Builder.WebApplication app)
+        {
+            await app.StartAsync(token);
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.RequireSingle();
+            var client = new HttpClient { BaseAddress = new Uri(address + "/api/") };
+            client.DefaultRequestHeaders.Authorization = new("Bearer", key);
+            return client;
+        }
+
+        async Task<(string Id, System.Text.Json.JsonElement Limits)> Limits(HttpClient client, object input)
+        {
+            var response = await client.PostAsJsonAsync("crawl", input, token);
+            Ensure.Must(response.StatusCode).Be(HttpStatusCode.Accepted);
+            var job = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(token);
+            return (job.GetProperty("id").GetString()!, job.GetProperty("definition").GetProperty("limits"));
+        }
+    }
+
     [Theory]
     [InlineData(SearchType.Web, "google")]
     [InlineData(SearchType.Images, "google+images")]

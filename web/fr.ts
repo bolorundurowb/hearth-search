@@ -193,6 +193,8 @@ export const french: Readonly<Record<string, string>> = {
   "Loading job details…": "Chargement de la tâche…",
   "Only crawl sites you are authorised to index. Robots rules and host limits always apply.": "Explorez uniquement les sites autorisés. Les règles d’exploration et les limites par hôte restent applicables.",
   "Depth 0 visits the seed only. The page limit includes failed URLs.": "La profondeur 0 limite l’exploration à la page initiale. Les échecs comptent dans la limite.",
+  "Leave blank for the defaults: the configured page budget with no depth limit on the public web, or up to 100 pages and depth 3 on a site.": "Laissez vide pour les valeurs par défaut : le budget de pages configuré sans limite de profondeur pour le Web public, ou jusqu’à 100 pages et une profondeur de 3 pour un site.",
+  "No depth limit": "Sans limite de profondeur",
   "Repeat every (hours)": "Intervalle en heures",
   "Next visit (local time)": "Prochaine visite (heure locale)",
   "Seed host only": "Hôte initial uniquement",

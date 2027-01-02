@@ -29,7 +29,7 @@ interface Job {
   statistics: { pending: number; leased: number; failed: number; completed: number; cancelled: number };
   definition: {
     seeds: string[];
-    limits: { maximumPages: number; maximumDepth: number };
+    limits: { maximumPages: number; maximumDepth: number | null };
     scope: { allowedHosts: string[]; includeSubdomains: boolean; allowExternal: boolean; excludedPaths: string[]; excludedHosts: string[]; intervalHours?: number };
   };
 }
@@ -44,7 +44,7 @@ interface Progress {
 }
 
 const blank = () => ({
-  seed: '', seeds: '', maximumPages: 100, maximumDepth: 3, intervalHours: 720, includeSubdomains: false,
+  seed: '', seeds: '', maximumPages: null as number | null, maximumDepth: null as number | null, intervalHours: 720, includeSubdomains: false,
   allowExternal: true, paths: '', hosts: '', next: '', sample: '',
 });
 
@@ -100,6 +100,8 @@ export class Admin implements OnDestroy {
       (!this.filter || r.resolved === (this.filter === 'resolved')));
   }
   get outstanding() { return (this.reports() ?? []).filter(r => !r.resolved).length; }
+  depth(limit: number | null) { return limit == null ? t('No depth limit') : t('Depth') + ' ' + limit; }
+  accepted(job: Job) { return Object.values(job.statistics).reduce((sum, count) => sum + count, 0); }
   label(key: string) { return key.replace(/([A-Z])/g, ' $1'); }
   display(value: unknown) {
     if (typeof value === 'boolean') return t(value ? 'on' : 'off');
