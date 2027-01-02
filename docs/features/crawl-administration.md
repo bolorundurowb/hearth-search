@@ -36,9 +36,19 @@ Pause, resume and cancel ask for confirmation. If the job changed in the meantim
 
 Successful pages return to the queue for their next visit, so a recurring job stays in the running state. The page shows such a job as **Scheduled** when no page is due or being fetched. **Due now** counts pages that can be visited immediately, and **Scheduled for later** counts refreshes and retries with a future time. The state filter uses the stored state, so scheduled jobs appear under running.
 
+## Instance settings
+
+Open **Administration → Settings** (`#/admin?view=Settings`) to review the effective limits and enabled providers. For [issue 48](https://github.com/bolorundurowb/hearth-search/issues/48), **Save defaults** replaces all three values together. Site depth counts links from the seed. Zero visits only the seeds. The public web keeps unlimited depth unless a job specifies one.
+
+A new job uses each explicit limit first, then the saved default, then the deployment values below. The deployment maximum always applies. Lowering it caps saved budgets without overwriting them. Raising it can therefore restore the previous budgets. The last successful save wins. Jobs already created keep their limits.
+
+Use **Reset defaults** and confirm to remove the saved values immediately. After a timeout, reopen Settings to check what was saved before retrying. If the interface is unavailable, send an authenticated DELETE to the endpoint below. Credentials, provider permissions, host controls and destination checks remain under deployment control. See [operations](../operations.md#crawling).
+
+Migration 7 stores one optional row in Turso. Back up the stopped instance before upgrading and restore that backup before reverting to an older build. No index rebuild is required.
+
 ## Crawl budget
 
-Every job has a page budget that is fixed when the job is created. [Issue 101](https://github.com/bolorundurowb/hearth-search/issues/101) covers the rules for public-web crawls.
+Without saved defaults, the table below applies. Every job has a page budget that is fixed when the job is created. [Issue 101](https://github.com/bolorundurowb/hearth-search/issues/101) covers the rules for public-web crawls.
 
 | Job | Default page limit | Default depth |
 | --- | --- | --- |
@@ -75,7 +85,7 @@ When a page in a recurring job uses all its attempts, it is tried again after th
 
 - **Search index** applies pending changes or rebuilds the index from all stored pages. Search stays available during a rebuild. The index generation and checkpoint are under **Diagnostics**. You can also [inspect and remove a stored page](lucene-index-schema.md#inspect-and-remove-a-page).
 - **Review reports** filters result reports by status and category and links to each reported page.
-- **Settings** and **System** show the values that the instance is using. They are read-only. Change them in the [deployment configuration](../operations.md#configuration) and restart the service. The admin token is never included.
+- **Settings** includes [new crawl defaults](#instance-settings). **System** shows deployment-managed database and indexing values.
 
 ## API
 
@@ -87,6 +97,8 @@ All endpoints need the administration token. Responses are not cached.
 | POST `/api/crawl` | Create a job. Returns 202, or 200 with the existing job when a scheduled seed is already active |
 | GET `/api/crawl/{id}/progress` | Job, visits, pages due now (`due`), next due time, recent failures and whether its first page is searchable |
 | GET `/api/configuration` | Effective search, crawling, provider, privacy, database and indexing settings |
+| PUT `/api/configuration/defaults` | Replace all defaults with integer fields `sitePages`, `siteDepth` and `openWebPages`. Invalid input returns 400. Success returns the saved values. |
+| DELETE `/api/configuration/defaults` | Remove the override and return the deployment defaults |
 | POST `/api/crawl/preview` | Test `sample` against the proposed scope. It does not fetch the URL |
 | PUT `/api/crawl/{id}/schedule` | Change the interval, scope, exclusions and next visit |
 | POST `/api/crawl/{id}/pause`, `/resume`, `/cancel` | Change the job state. Returns 409 if the state does not allow it |
@@ -116,12 +128,11 @@ Each job keeps its 20 most recent failures. A record holds the job, host, reason
 
 ## Verification
 
-CrawlFrontierTests covers schedule edits, due counts, exclusions, restarts, duplicate seeds, repeated lease expiry, filtered history and cancellation. DatabaseSchemaTests covers the upgrade. The [browser tests](../../web/tests/browser.test.mjs) follow a first crawl from connection to a searchable page. They also cover returning to a session, section addresses, unsaved changes, protected configuration, rejected tokens, failed visits, simultaneous cancellation, and stale and unavailable states. Contrast, labels and sideways scrolling are checked in both themes at 360 and 1280 pixels.
+BrowserTests verifies authorisation, validation, a restart with a lower maximum and reset. Browser tests exercise keyboard submission and reset. CrawlFrontierTests covers schedule edits, due counts, exclusions, restarts, duplicate seeds, repeated lease expiry, filtered history and cancellation. DatabaseSchemaTests covers the upgrade. The [browser tests](../../web/tests/browser.test.mjs) follow a first crawl from connection to a searchable page. They also cover returning to a session, section addresses, unsaved changes, protected configuration, rejected tokens, failed visits, simultaneous cancellation, and stale and unavailable states. Contrast, labels and sideways scrolling are checked in both themes at 360 and 1280 pixels.
 
 ## Known limitations
 
 - **Sites** shows one entry for each crawl job. A host with several jobs, including cancelled ones, appears several times.
-- Settings cannot be changed in the interface, because the application has no storage for them.
 - Skipping setup lasts until you leave the page or disconnect.
 - The interface cannot change the seed, page limit or depth of an existing job. Cancel it and add the site again.
 - Jobs created before migration 5 show unknown visits and start times.

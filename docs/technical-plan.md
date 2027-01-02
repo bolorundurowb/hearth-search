@@ -208,7 +208,8 @@ Keep published search response fields and routes stable. See the [current reques
 | PUT | /api/crawl/{id}/schedule | Change interval, scope and exclusions |
 | POST | /api/crawl/{id}/pause and /resume | Pause or resume job |
 | POST | /api/crawl/preview | Test a URL against a proposed scope |
-| GET | /api/configuration | Effective instance settings, read-only |
+| GET | /api/configuration | Effective instance settings for administrators |
+| PUT, DELETE | /api/configuration/defaults | Save or reset [new crawl defaults](features/crawl-administration.md#instance-settings) |
 | POST | /api/index | Rebuild or refresh index |
 | GET | /api/index/status | Generation, progress, indexing lag |
 | POST | /api/click | Optional click telemetry |

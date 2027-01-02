@@ -6,6 +6,12 @@ import { FormsModule } from '@angular/forms';
 import { Subscription, timer, forkJoin, of } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
+type Defaults = { sitePages: number; siteDepth: number; openWebPages: number };
+type Configuration = Record<string, Record<string, unknown>> & {
+  defaults: Defaults;
+  crawling: { maximumPageBudget: number };
+};
+
 let sessionToken = '';
 let expiry: ReturnType<typeof setTimeout>;
 
@@ -95,6 +101,18 @@ export class Admin implements OnDestroy {
   custom = false;
   menu = false;
   configured = signal<boolean | null>(null);
+  defaults?: Defaults;
+  maximum = 0;
+
+  saveDefaults(reset = false) {
+    if (reset && !confirm(t('Restore deployment defaults for new crawls?'))) return;
+    this.send<Defaults>(reset ? 'DELETE' : 'PUT', '/configuration/defaults', reset ? {} : this.defaults!, data => {
+      this.defaults = data;
+      this.dirty = false;
+      this.message.set(reset ? 'Deployment defaults restored.' : 'Defaults saved for new crawls.');
+    });
+  }
+
   configuration = signal<Record<string, Record<string, unknown>>>({});
   filter = '';
   category = '';
@@ -186,6 +204,7 @@ export class Admin implements OnDestroy {
     clearTimeout(expiry);
     this.reveal = this.dirty = false;
     this.configuration.set({});
+    this.defaults = undefined;
     this.dashboard.set(null);
     this.reports.set(null);
     this.detail.set(null);
@@ -256,8 +275,15 @@ export class Admin implements OnDestroy {
       if (this.router.serializeUrl(target) !== this.router.url)
         this.router.navigateByUrl(target);
     }
-    if (view === 'Settings' || view === 'System')
-      this.send<Record<string, Record<string, unknown>>>('GET','/configuration',{}, data => this.configuration.set(data));
+    if (view === 'Settings' || view === 'System') {
+      this.defaults = undefined;
+      this.configuration.set({});
+      this.send<Configuration>('GET','/configuration',{}, data => {
+        this.configuration.set(data);
+        this.defaults = { ...data.defaults };
+        this.maximum = data.crawling.maximumPageBudget;
+      });
+    }
     if (view !== 'Reports') this.reports.set(null);
     if (view === 'Overview') {
       this.applied = { site: '', state: '' };
@@ -397,6 +423,8 @@ export class Admin implements OnDestroy {
           } else if (path === '/index' && error.status === 409) {
             this.message.set('A rebuild is already queued or running. Wait for it to finish.');
             this.refresh();
+          } else if (path.startsWith('/configuration')) {
+            this.message.set(error.status === 400 ? 'Check the page and depth limits.' : 'Settings unavailable. Reload Settings to check the saved values.');
           } else if (error.status === 409) {
             this.message.set('The state changed. Check the latest status before trying again.');
             this.refresh();

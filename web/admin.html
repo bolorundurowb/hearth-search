@@ -25,8 +25,28 @@
   @if (view === 'Settings' || view === 'System') {
     <section>
       <h2>{{ t(view === 'Settings' ? 'Instance settings' : 'System') }}</h2>
+      @if (view === 'Settings' && defaults; as limits) {
+        <form ngNativeValidate (ngSubmit)="saveDefaults()" (input)="dirty = true; message.set('')">
+          <h3>{{ t('New crawl defaults') }}</h3>
+          <p>{{ t('Changes apply immediately to new jobs with blank limits. Existing jobs keep their limits.') }}</p>
+          <p>{{ t('Page limits include seeds and failed URLs.') }} 1–{{ maximum }} {{ t('pages') }}</p>
+          <div class="pair">
+            <label>{{ t('Site pages') }}<input type="number" name="sitePages" required min="1" [max]="maximum" [(ngModel)]="limits.sitePages" [disabled]="busy()" /></label>
+            <label>{{ t('Site depth') }}<input type="number" name="siteDepth" required min="0" max="20" [(ngModel)]="limits.siteDepth" [disabled]="busy()" /></label>
+          </div>
+          <small>{{ t('Depth counts links from the seed (0–20). Zero visits only the seed.') }}</small>
+          <label>{{ t('Public web pages') }}<input type="number" name="openWebPages" required min="1" [max]="maximum" [(ngModel)]="limits.openWebPages" [disabled]="busy()" /></label>
+          <small>{{ t('Public-web jobs have no default depth limit.') }}</small>
+          <div class="buttons">
+            <button class="go" type="submit" [disabled]="busy()">{{ t('Save defaults') }}</button>
+            <button type="button" (click)="saveDefaults(true)" [disabled]="busy()">{{ t('Reset defaults') }}</button>
+          </div>
+        </form>
+        <h3>{{ t('Deployment settings') }}</h3>
+        <p>{{ t('Durations use [days.]hours:minutes:seconds. Fetch limits count simultaneous requests. Index refresh makes changes searchable and commit saves them to disk.') }}</p>
+      }
       <p>{{ t('Effective values · Edit deployment settings and restart the service to apply changes.') }}</p>
-      @for (group of (view === 'Settings' ? ['search','crawling','providers','privacy'] : ['database','indexing']); track group) {
+      @for (group of (view === 'Settings' ? ['search','crawling','indexing','providers','privacy'] : ['database','indexing']); track group) {
         @if (configuration()[group]; as settings) {
           <details>
             <summary>{{ t(group) }}</summary>
@@ -214,7 +234,7 @@
           <label>{{ t('Depth') }}<input type="number" name="depth" min="0" max="20" [(ngModel)]="form.maximumDepth" /></label>
         </div>
         <small>{{ t('Depth 0 visits the seed only. The page limit includes failed URLs.') }}</small>
-        <small>{{ t('Leave blank for the defaults: the configured page budget with no depth limit on the public web, or up to 100 pages and depth 3 on a site.') }}</small>
+        <small>{{ t('Leave blank to use the new crawl defaults in Settings.') }}</small>
         } @else { <p>{{ form.maximumPages }} {{ t('pages') }} · {{ depth(form.maximumDepth) }}</p> }
         @if (!editing) {
         <label>{{ t('Scope') }}<select name="scope" [ngModel]="form.allowExternal ? 'web' : form.includeSubdomains ? 'subdomains' : 'host'"
