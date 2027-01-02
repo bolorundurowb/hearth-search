@@ -4,7 +4,7 @@
 
 # Hearth Search
 
-Hearth Search crawls websites, indexes their content and answers queries on infrastructure you control. You can keep searching while the index updates or rebuilds.
+Hearth Search is a self-hosted search engine for websites you choose. Crawl a collection such as documentation sites, then search their pages, images and videos from your browser or through a JSON API. You can keep searching while the index updates or rebuilds.
 
 ## What works today
 
@@ -15,6 +15,16 @@ Hearth Search crawls websites, indexes their content and answers queries on infr
 The [Angular interface](docs/features/web-frontend.md) uses the [search and administration API](docs/features/search-api.md). Search stays local unless an administrator configures an authorised SearXNG gateway and the user selects an external engine. See the [technical plan](docs/technical-plan.md) for the delivery phases.
 
 Download the [approved search prototype](docs/design/hearth-search.html) and open it in a browser to try the homepage and results offline. It uses sample data. See the [design decisions](docs/features/web-frontend.md#approved-design) for the Angular implementation.
+
+## Quick start
+
+Use the [container deployment guide](docs/features/container-packaging-and-release.md) to run with Docker Compose, or follow the development steps below to run from source. For Compose, pass the admin token into the container using a Compose override or secret-backed environment configuration. Configure a random administration token of at least 32 characters through `Browser__AdminToken`. Keep it in a secret store or your local environment.
+
+1. Open the local instance at http://localhost:4327 and go to **Preferences → Settings → Administration**. Enter the token and select **Connect**.
+2. Select **Set up first crawl**. Enter a public URL you have permission to crawl, set **Page limit** to 1 and **Depth** to 0, and select **Start crawl**.
+3. Wait for **First page searchable**, then follow the results link or search for a distinctive word from the page.
+
+See the [crawl administration guide](docs/features/crawl-administration.md) for recurring schedules, exclusions and troubleshooting.
 
 ## Development
 
@@ -72,6 +82,9 @@ Development is tracked in [GitHub issues](https://github.com/bolorundurowb/heart
 
 Start with the [documentation index](docs/README.md) and [architecture](docs/architecture.md). See the [contribution guide](docs/CONTRIBUTING.md) for branch, worktree and pull request conventions, and [repository instructions](AGENTS.md) for implementation and verification requirements.
 
+For suspected vulnerabilities, use the [security policy](SECURITY.md) to report privately.
+
 ## Licence
 
 Hearth Search is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). Third-party components remain subject to their respective licences.
+

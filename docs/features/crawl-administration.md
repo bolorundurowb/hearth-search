@@ -5,7 +5,7 @@ Operators use the administration page to make an empty instance searchable, chec
 ## First crawl
 
 1. Set `Browser__AdminToken` to a random secret of at least 32 characters and restart the service. Use HTTPS. See the [operations guide](../operations.md).
-2. Open **Settings → Administration** and [connect](../design/administration/connect.png) with the token. The page keeps it in memory only.
+2. Open **Preferences → Settings → Administration** and [connect](../design/administration/connect.png) with the token. The page keeps it in memory only.
 3. Select **Set up first crawl** on the [overview](../design/administration/setup.png). The button is available when the instance is ready.
 4. [Enter the site](../design/administration/add-site.png), a small page limit and any paths to exclude. Use **Preview match** to test a URL against the scope.
 5. Follow the [job](../design/administration/progress.png) until it reports **First page searchable**.

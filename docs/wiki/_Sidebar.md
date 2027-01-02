@@ -1,0 +1,6 @@
+- [[Home]]
+- [[Getting started|Getting-started]]
+- [[Searching]]
+- [[Administration]]
+- [[Configuration]]
+- [[API reference|API-reference]]
