@@ -30,7 +30,7 @@ interface Job {
   definition: {
     seeds: string[];
     limits: { maximumPages: number; maximumDepth: number };
-    scope: { allowedHosts: string[]; includeSubdomains: boolean; excludedPaths: string[]; intervalHours?: number };
+    scope: { allowedHosts: string[]; includeSubdomains: boolean; allowExternal: boolean; excludedPaths: string[]; excludedHosts: string[]; intervalHours?: number };
   };
 }
 interface Progress {
@@ -44,8 +44,8 @@ interface Progress {
 }
 
 const blank = () => ({
-  seed: '', maximumPages: 100, maximumDepth: 3, intervalHours: 720, includeSubdomains: false,
-  paths: '', next: '', sample: '',
+  seed: '', seeds: '', maximumPages: 100, maximumDepth: 3, intervalHours: 720, includeSubdomains: false,
+  allowExternal: true, paths: '', hosts: '', next: '', sample: '',
 });
 
 const guidance: Record<string, string> = {
@@ -289,14 +289,18 @@ export class Admin implements OnDestroy {
     const { seeds, limits, scope } = job.definition;
     this.custom = ![24,168,720].includes(scope.intervalHours ?? 720);
     this.editing = job.id;
-    this.form = { ...blank(), ...limits, seed: seeds[0], includeSubdomains: scope.includeSubdomains,
-      intervalHours: scope.intervalHours ?? 720, paths: scope.excludedPaths.join('\n') };
+    this.form = { ...blank(), ...limits, seed: seeds[0], seeds: seeds.slice(1).join('\n'),
+      includeSubdomains: scope.includeSubdomains, allowExternal: scope.allowExternal,
+      intervalHours: scope.intervalHours ?? 720, paths: scope.excludedPaths.join('\n'),
+      hosts: (scope.excludedHosts ?? []).join('\n') };
     this.show('Edit schedule');
   }
 
   submit(check = false) {
-    const { paths, sample, next, ...values } = this.form;
-    const body = { ...values, sample, exclusions: paths.split('\n').map(p => p.trim()).filter(Boolean),
+    const { paths, hosts, seeds, sample, next, ...values } = this.form;
+    const body = { ...values, sample, seeds: seeds.split('\n').map(p => p.trim()).filter(Boolean),
+      exclusions: paths.split('\n').map(p => p.trim()).filter(Boolean),
+      excludedHosts: hosts.split('\n').map(p => p.trim()).filter(Boolean),
       nextVisit: next ? new Date(next).toISOString() : null };
     this.preview.set('');
     if (check) {

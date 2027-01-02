@@ -153,7 +153,7 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await click(page, 'Skip setup');
   await click(page, 'Resume setup');
   await click(page, 'Set up first crawl');
-  await page.getByLabel('Starting URL').fill(seed);
+  await page.getByLabel('Starting URL', { exact: true }).fill(seed);
   await page.getByText('Crawl limits and scope').click();
   await page.getByLabel('Exclude path prefixes').fill('/private/');
   await page.getByLabel('Test URL').fill(seed + 'private/notes');
@@ -162,6 +162,7 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await shot(page, 'add-site');
   await click(page, 'Start crawl');
   await page.getByText('Site schedule').waitFor();
+  await page.getByText('Public web').waitFor();
   await until(
     'all pages to be searchable',
     async () => (await total('oven')) === guides + 1 && (await total('kilns')) === 1,
@@ -176,7 +177,6 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await shot(page, 'paused');
   await click(page, 'Edit schedule');
   await page.getByLabel('Repeat').selectOption({label:'Every 24 hours'});
-  await page.getByLabel('Scope').selectOption({label:'Host and subdomains'});
   await page.getByLabel('Exclude path prefixes').fill('/private/\n/account/');
   await shot(page, 'edit');
   await click(page, 'Save schedule');
@@ -185,7 +185,7 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await click(page, 'Resume');
   await page.getByText('Scheduled', { exact:true }).waitFor();
   await click(page, '+ Add site');
-  await page.getByLabel('Starting URL').fill(seed);
+  await page.getByLabel('Starting URL', { exact: true }).fill(seed);
   await click(page, 'Start crawl');
   await page.getByText(/already belongs to an active job/).waitFor();
   await page.getByText('Every 24 hours').waitFor();
@@ -421,7 +421,7 @@ test('administration keeps its session, page addresses and unsaved changes', asy
   await click(page, 'Sites');
   await page.getByRole('heading', { name: 'Sites' }).waitFor();
   await click(page, '+ Add site');
-  const start = page.getByLabel('Starting URL');
+  const start = page.getByLabel('Starting URL', { exact: true });
   await start.fill('https://example.org/');
   page.once('dialog', dialog => dialog.dismiss());
   await click(page, 'Search index');
