@@ -86,8 +86,9 @@ internal sealed partial class CrawlFrontierStorage
         {
             var job = ReadJob(connection, id, false);
             if (job == null || job.Status is not (CrawlJobStatus.Running or CrawlJobStatus.Paused) ||
-                job.Definition.Seeds.Count != 1 || !scope.Allows(job.Definition.Seeds[0]) ||
-                scope.AllowedHosts.Count != 1 || scope.AllowedHosts[0] != job.Definition.Seeds[0].IdnHost)
+                job.Definition.Seeds.Count == 0 || !job.Definition.Seeds.All(scope.Allows) ||
+                !job.Definition.Seeds.Select(seed => seed.IdnHost).Distinct(StringComparer.OrdinalIgnoreCase)
+                    .All(host => scope.AllowedHosts.Contains(host, StringComparer.OrdinalIgnoreCase)))
                 return false;
 
             DatabaseConnection.Execute(connection, "UPDATE crawl_jobs SET scope = $scope WHERE id = $id",

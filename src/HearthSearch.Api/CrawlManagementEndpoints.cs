@@ -14,13 +14,22 @@ internal static class CrawlManagementEndpoints
 {
     internal static CrawlJobDefinition? Definition(BrowserEndpoints.CrawlInput input, IUrlNormalizer normalizer)
     {
-        if (string.IsNullOrWhiteSpace(input.Seed) || input.Seed.Length > 2048 ||
+        var requested = new[] { input.Seed }.Concat(input.Seeds ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
+        if (requested.Length is 0 or > 32 ||
             input.MaximumPages is < 1 or > 100000 || input.MaximumDepth is < 0 or > 20 ||
             input.IntervalHours is < 1 or > 8760 || input.Exclusions?.Length > 32 ||
-            input.ExcludedHosts?.Length > 32 ||
-            !Uri.TryCreate(input.Seed, UriKind.Absolute, out var raw) || raw.UserInfo.Length > 0 ||
-            normalizer.Normalize(input.Seed) is not { } seed || seed.AbsoluteUri.Length > 2048)
+            input.ExcludedHosts?.Length > 32)
             return null;
+
+        var seeds = new List<Uri>();
+        foreach (string value in requested)
+        {
+            if (value.Length > 2048 || !Uri.TryCreate(value, UriKind.Absolute, out var raw) || raw.UserInfo.Length > 0 ||
+                normalizer.Normalize(value) is not { } seed || seed.AbsoluteUri.Length > 2048)
+                return null;
+            if (seeds.All(existing => existing != seed))
+                seeds.Add(seed);
+        }
 
         var paths = input.Exclusions ?? [];
         if (paths.Any(path => string.IsNullOrEmpty(path) || path.Length > 256 || !path.StartsWith('/') ||
@@ -29,14 +38,15 @@ internal static class CrawlManagementEndpoints
         var hosts = (input.ExcludedHosts ?? []).Select(host => host.Trim().TrimEnd('.')).ToArray();
         if (hosts.Any(host => host.Length is 0 or > 253 || Uri.CheckHostName(host) == UriHostNameType.Unknown))
             return null;
-        var scope = new CrawlScope([seed.IdnHost], input.IncludeSubdomains, input.AllowExternal)
+        var scope = new CrawlScope(seeds.Select(seed => seed.IdnHost).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+            input.IncludeSubdomains, input.AllowExternal)
         {
             IntervalHours = input.IntervalHours,
             FirstVisit = input.NextVisit,
             ExcludedPaths = paths.Select(path => new Uri("https://example.org" + path).AbsolutePath).Distinct().ToArray(),
             ExcludedHosts = hosts.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
         };
-        return scope.Allows(seed) ? new([seed], scope, new(input.MaximumPages, input.MaximumDepth)) : null;
+        return seeds.All(scope.Allows) ? new(seeds, scope, new(input.MaximumPages, input.MaximumDepth)) : null;
     }
 
     internal static void Map(RouteGroupBuilder admin)
@@ -82,13 +92,24 @@ internal static class CrawlManagementEndpoints
         admin.MapPut("/crawl/{id}/schedule", async Task<IResult> (string id, BrowserEndpoints.CrawlInput input,
             AsyncCrawlFrontier frontier, IUrlNormalizer normalizer, DestinationValidator validator, CancellationToken token) =>
         {
-            if (input.IntervalHours == null || Definition(input, normalizer) is not { } definition ||
-                !(await validator.ValidateAsync(definition.Seeds[0], token)).IsAllowed)
-                return Results.BadRequest();
             var job = await frontier.GetJobAsync(id, token);
             if (job == null) return Results.NotFound();
-            if (job.Definition.Seeds[0] != definition.Seeds[0]) return Results.Conflict();
-            var scope = definition.Scope with { AllowExternal = job.Definition.Scope.AllowExternal };
+            var stored = input with
+            {
+                Seed = job.Definition.Seeds[0].AbsoluteUri,
+                Seeds = job.Definition.Seeds.Select(seed => seed.AbsoluteUri).ToArray()
+            };
+            if (input.IntervalHours == null || Definition(stored, normalizer) is not { } definition ||
+                !(await validator.ValidateAsync(definition.Seeds[0], token)).IsAllowed)
+                return Results.BadRequest();
+            if (!string.IsNullOrWhiteSpace(input.Seed) &&
+                normalizer.Normalize(input.Seed) is { } requested && requested != job.Definition.Seeds[0])
+                return Results.Conflict();
+            var scope = definition.Scope with
+            {
+                AllowExternal = job.Definition.Scope.AllowExternal,
+                AllowedHosts = job.Definition.Scope.AllowedHosts
+            };
             return await frontier.EditAsync(id, scope, token) ? Results.NoContent() : Results.Conflict();
         });
         admin.MapPost("/crawl/{id}/pause", async Task<IResult> (string id, ICrawlFrontier frontier, CancellationToken token) =>
