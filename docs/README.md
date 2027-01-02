@@ -26,6 +26,10 @@ Start with the [setup instructions](../README.md#development) to build the solut
 - [GhostSearch compatibility and reuse audit](phase-0/ghostsearch-audit.md)
 - [Turso feasibility study and measurements](phase-0/turso-feasibility.md)
 
+## Wiki guides
+
+The [wiki source pages](wiki/Home.md) provide a concise entry point to the maintained guides. See [wiki publishing](wiki-publishing.md) for setup and synchronisation.
+
 ## Writing documentation
 
 Follow the [contribution guide](CONTRIBUTING.md) and write in Nigerian English (en-NG). Add or update a guide in `docs/features/` with each feature change. Use a lower-case filename with hyphens and link it from this page.

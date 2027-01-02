@@ -2,9 +2,11 @@
 
 ## Getting started
 
+Report suspected vulnerabilities privately using the [security policy](../SECURITY.md).
+
 1. Find or create a [GitHub issue](https://github.com/bolorundurowb/hearth-search/issues) describing the problem, scope and acceptance criteria.
 2. Read the [architecture](architecture.md), [technical plan](technical-plan.md) and relevant [feature documentation](README.md).
-3. Install the .NET 10 SDK, Git and PowerShell 7. Clone the repository (or your fork) and start from an up-to-date master.
+3. Install the .NET 10 SDK, Git, PowerShell 7, Node.js 26.13.0 and npm. Clone the repository (or your fork) and start from an up-to-date master.
 
 ## Branches and worktrees
 
@@ -36,7 +38,7 @@ Write in Nigerian English (en-NG). Use day–month–year dates such as 31 Decem
 
 Follow [repository instructions](../AGENTS.md) for module boundaries, persistence guarantees, security, licensing and tests. Add regression tests for new behaviour and keep acceptance criteria current.
 
-Run the same checks as CI from the worktree root.
+Build the web client as described in the [development instructions](../README.md#development), then run the same checks as CI from the worktree root.
 
 ```sh
 dotnet restore HearthSearch.slnx --locked-mode
