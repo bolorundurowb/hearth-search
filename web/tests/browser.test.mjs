@@ -95,6 +95,8 @@ before(async () => {
       ...process.env,
       ASPNETCORE_URLS: address,
       Browser__AdminToken: token,
+      Browser__SearchAnalytics: 'true',
+      Browser__ClickMetrics: 'true',
       Database__Path: join(data, 'hearth.db'),
       Indexing__Path: join(data, 'index'),
       Crawling__AllowedInternalHosts__0: '127.0.0.1',
@@ -129,7 +131,7 @@ const shot = async (page, name) => {
     await page.screenshot({ path: join(process.env.HEARTH_SCREENSHOTS, name + '.png'), fullPage: true });
 };
 const click = async (page, name) => {
-  if (['Sites','Search index','Settings','System','Overview'].includes(name) && await page.locator('.menu').isVisible())
+  if (['Sites','Search index','Analytics','Settings','System','Overview'].includes(name) && await page.locator('.menu').isVisible())
     await page.locator('.menu').click();
   await page.getByRole('button', { name, exact: true }).click();
 };
@@ -575,6 +577,10 @@ for (const colorScheme of ['light', 'dark'])
       await click(page, 'Inspect URL');
       await page.getByText('Canonical URL').waitFor();
       await check('index health');
+      await click(page, 'Analytics');
+      await page.getByRole('heading', { name: 'Daily totals' }).waitFor();
+      await check('analytics');
+      await shot(page, `analytics-${colorScheme}-${width}`);
       await click(page,'Settings');
       await page.locator('summary').first().click();
       await check('instance settings');
@@ -582,6 +588,40 @@ for (const colorScheme of ['light', 'dark'])
       await page.getByText('database',{exact:true}).click();
       await check('system');
     });
+
+test('operators review and delete search totals by keyboard', async t => {
+  const endpoint = address + '/api/analytics';
+  const headers = { Authorization: 'Bearer ' + token };
+  assert.equal((await fetch(endpoint)).status, 401);
+  await total('unmatchable-private-words');
+  const page = await open(t, '/#/admin?view=Analytics');
+  await page.getByLabel('Admin token').fill(token);
+  await click(page, 'Connect');
+  await page.getByRole('heading', { name: 'Daily totals' }).waitFor();
+  assert.equal((await page.locator('.content').innerText()).includes('unmatchable'), false);
+  const period = page.getByLabel('Period');
+  assert.deepEqual(await period.locator('option').allInnerTexts(), ['Today', 'Last 7 days', 'Last 30 days']);
+  const loaded = page.waitForResponse(/analytics\?days=30/);
+  await period.selectOption('Last 30 days');
+  await loaded;
+  const remove = page.getByRole('button', { name: 'Delete all totals' });
+  page.once('dialog', dialog => dialog.dismiss());
+  await remove.press('Enter');
+  assert.notEqual((await (await fetch(endpoint, { headers })).json()).total.searches, 0);
+  page.once('dialog', dialog => dialog.accept());
+  await remove.press('Enter');
+  await page.getByText('No searches recorded in this period.').waitFor();
+  assert.equal((await (await fetch(endpoint, { headers })).json()).total.searches, 0);
+
+  const report = { enabled: false, clickMetrics: false, retentionDays: 30, total: { searches: 0 }, days: [] };
+  await page.route('**/api/analytics?*', route => route.fulfill({ json: report }));
+  await click(page, 'Refresh analytics');
+  await page.getByText('Browser__SearchAnalytics=true').waitFor();
+  await page.getByText('Browser__ClickMetrics=true').waitFor();
+  await page.route('**/api/analytics?*', route => route.fulfill({ status: 503 }));
+  await click(page, 'Refresh analytics');
+  await page.getByText('Search analytics unavailable. Refresh to try again.').waitFor();
+});
 
 test('operators inspect and confirm removal by keyboard', async t => {
   const url = seed + 'guide-1';

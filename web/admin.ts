@@ -1,7 +1,7 @@
 import { Component, HostListener, inject, signal, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink, Router, ActivatedRoute } from '@angular/router';
-import { locale, t } from './locale';
+import { locale, number, t } from './locale';
 import { FormsModule } from '@angular/forms';
 import { Subscription, timer, forkJoin, of } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -20,6 +20,13 @@ interface DocumentInfo {
 }
 
 interface Report { id: string; category: string; created: number; url: string; comment: string; resolved: boolean }
+interface Activity {
+  day: string | null; searches: number; zeroResults: number; averageMs: number | null;
+  medianUpToMs: number | null; slowestUpToMs: number | null; topClicks: number; otherClicks: number;
+}
+interface Analytics {
+  enabled: boolean; clickMetrics: boolean; retentionDays: number; total: Activity; days: Activity[];
+}
 interface Failure { jobId: string; occurred: number; host: string; reason: string }
 interface Summary { id: string; site: string; state: string; started?: number; visits?: number; lastVisit?: number; nextVisit?: number }
 interface Overview {
@@ -79,7 +86,7 @@ export class Admin implements OnDestroy {
   private read?: Subscription;
   private write?: Subscription;
   private polling = timer(5000, 5000).subscribe(() => {
-    if (this.dashboard() && !['Add site','Edit schedule','Settings','System'].includes(this.view) && !document.hidden && !this.busy() && !this.loading()) this.refresh();
+    if (this.dashboard() && !['Add site','Edit schedule','Settings','System','Analytics'].includes(this.view) && !document.hidden && !this.busy() && !this.loading()) this.refresh();
   });
   readonly dashboard = signal<Overview | null>(null);
   readonly detail = signal<Progress | null>(null);
@@ -110,6 +117,38 @@ export class Admin implements OnDestroy {
       this.defaults = data;
       this.dirty = false;
       this.message.set(reset ? 'Deployment defaults restored.' : 'Defaults saved for new crawls.');
+    });
+  }
+
+  readonly analytics = signal<Analytics | null>(null);
+  readonly utcDay = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeZone: 'UTC' });
+  days = 7;
+  get periods() {
+    const retention = this.analytics()?.retentionDays ?? 0;
+    return [1, 7, 30, 90, 365].filter(days => days <= retention || days === this.days);
+  }
+  period(days: number) { return days === 1 ? t('Today') : t('Last ' + days + ' days'); }
+  dayName(value: string) { return this.utcDay.format(new Date(value)); }
+  count(value: number) { return number(value); }
+  rate(activity: Activity) {
+    return activity.searches ? number(activity.zeroResults / activity.searches * 100, 1) + '%' : t('None');
+  }
+  average(value: number | null) { return value == null ? t('None') : number(value, 1) + ' ms'; }
+  limit(value: number | null) { return value == null ? '> ' + number(10000) + ' ms' : '≤ ' + number(value) + ' ms'; }
+
+  loadAnalytics() {
+    const days = this.days;
+    this.send<Analytics>('GET', '/analytics?days=' + days, {}, data => {
+      this.analytics.set(data);
+      if (days !== this.days) this.loadAnalytics();
+    });
+  }
+
+  deleteAnalytics() {
+    if (!confirm(t('Delete all saved search totals? This cannot be undone.'))) return;
+    this.send('DELETE', '/analytics', {}, () => {
+      this.loadAnalytics();
+      this.message.set('Search totals deleted.');
     });
   }
 
@@ -158,7 +197,7 @@ export class Admin implements OnDestroy {
     if (id && /^[a-f0-9]{32}$/.test(id)) this.open(id);
     else if (tab === 'Reports') this.review();
     else if (tab === 'Sites') this.jobs(this.page);
-    else if (tab && ['Search index','Settings','System','Add site'].includes(tab)) this.show(tab);
+    else if (tab && ['Search index','Analytics','Settings','System','Add site'].includes(tab)) this.show(tab);
     else if (this.view !== 'Overview') this.show('Overview');
   }
 
@@ -205,6 +244,8 @@ export class Admin implements OnDestroy {
     this.reveal = this.dirty = false;
     this.configuration.set({});
     this.defaults = undefined;
+    this.analytics.set(null);
+    this.days = 7;
     this.dashboard.set(null);
     this.reports.set(null);
     this.detail.set(null);
@@ -283,6 +324,10 @@ export class Admin implements OnDestroy {
         this.defaults = { ...data.defaults };
         this.maximum = data.crawling.maximumPageBudget;
       });
+    }
+    if (view === 'Analytics') {
+      this.analytics.set(null);
+      this.loadAnalytics();
     }
     if (view !== 'Reports') this.reports.set(null);
     if (view === 'Overview') {
@@ -423,6 +468,9 @@ export class Admin implements OnDestroy {
           } else if (path === '/index' && error.status === 409) {
             this.message.set('A rebuild is already queued or running. Wait for it to finish.');
             this.refresh();
+          } else if (path.startsWith('/analytics')) {
+            this.analytics.set(null);
+            this.message.set('Search analytics unavailable. Refresh to try again.');
           } else if (path.startsWith('/configuration')) {
             this.message.set(error.status === 400 ? 'Check the page and depth limits.' : 'Settings unavailable. Reload Settings to check the saved values.');
           } else if (error.status === 409) {

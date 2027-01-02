@@ -25,6 +25,11 @@ public static class SchemaMigrator
             id INTEGER PRIMARY KEY CHECK (id = 1), site_pages INTEGER NOT NULL,
             site_depth INTEGER NOT NULL, open_web_pages INTEGER NOT NULL
         )
+        """],
+        ["""
+        CREATE TABLE search_analytics (
+            day INTEGER NOT NULL, measure TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (day, measure)
+        )
         """]
     ];
 

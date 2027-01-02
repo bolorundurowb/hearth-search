@@ -38,6 +38,7 @@ public static class BrowserEndpoints
         var options = app.Services.GetRequiredService<IOptions<BrowserOptions>>().Value;
         var search = app.Services.GetRequiredService<IOptions<SearchOptions>>().Value;
         var clicks = HearthSearchTelemetry.Meter.CreateCounter<long>("search.clicks");
+        var analytics = app.Services.GetRequiredService<SearchAnalytics>();
         string version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
         var revision = version.Split('+').Last();
         var source = "https://github.com/bolorundurowb/hearth-search/tree/" +
@@ -52,7 +53,7 @@ public static class BrowserEndpoints
         {
             engines = options.AllowForwarding ? options.Engines : [],
             gateway = options.AllowForwarding ? options.Gateway!.Authority : null,
-            source, options.ClickMetrics, search.MaximumQueryLength,
+            source, options.ClickMetrics, options.SearchAnalytics, search.MaximumQueryLength,
             defaultSafeSearch = search.DefaultSafeSearch,
             administration = options.AdminToken != null
         });
@@ -81,6 +82,8 @@ public static class BrowserEndpoints
                 return Results.StatusCode(403);
 
             var (response, fallback) = await router.RouteAsync(new(q, kind, page, safeSearch ?? search.DefaultSafeSearch, language, Filters: filters), origin, engine, token);
+            // Later pages belong to the same search.
+            if (page == 1) analytics.RecordSearch(response.TookMs, response.Results.Count == 0);
             context.Response.Headers.CacheControl = "no-store";
             if (fallback) context.Response.Headers["X-Hearth-Fallback"] = "local";
             return Results.Ok(response);
@@ -93,6 +96,7 @@ public static class BrowserEndpoints
         {
             if (!options.ClickMetrics) return Results.NotFound();
             if (input.Rank is < 1 or > 1000) return Results.BadRequest();
+            analytics.RecordClick(input.Rank <= 3);
             clicks.Add(1, new KeyValuePair<string, object?>("position", input.Rank <= 3 ? "top3" : "other"));
             return Results.NoContent();
         });
@@ -128,7 +132,7 @@ public static class BrowserEndpoints
                     options.AllowForwarding, engines = options.AllowForwarding ? options.Engines.Select(e => e.Name) : [],
                     options.TimeoutMs, options.LiveConcurrency
                 },
-                privacy = new { options.ClickMetrics },
+                privacy = new { options.ClickMetrics, options.SearchAnalytics, options.AnalyticsRetentionDays },
                 database = new { db.BatchSize, db.MaximumBatchBytes, db.FlushInterval, db.ReadWorkers, db.WriteWorkers, db.QueueCapacity },
                 indexing = new { index.RefreshInterval, index.CommitInterval, index.PageRankInterval, index.MaximumUncommittedChanges }
             };
@@ -144,6 +148,7 @@ public static class BrowserEndpoints
         });
         admin.MapDelete("/configuration/defaults", (AsyncCrawlFrontier frontier, CancellationToken token) =>
             frontier.SetDefaultsAsync(null, token));
+        AnalyticsEndpoints.Map(admin, options);
         CrawlManagementEndpoints.Map(admin);
         admin.MapPost("/crawl", async Task<IResult> (CrawlInput input, AsyncCrawlFrontier frontier,
             IUrlNormalizer normalizer, DestinationValidator validator, IOptions<CrawlingOptions> crawling, CancellationToken token) =>

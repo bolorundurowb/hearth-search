@@ -2,8 +2,21 @@ namespace HearthSearch.Core.Configuration;
 
 public sealed class BrowserOptions : IValidatableOptions
 {
+    public const int MaximumAnalyticsRetentionDays = 365;
+
     public string? AdminToken { get; set; }
     public bool ClickMetrics { get; set; }
+
+    /// <summary>
+    /// Keeps daily search totals for administrators. Nothing is collected when this is off.
+    /// </summary>
+    public bool SearchAnalytics { get; set; }
+
+    /// <summary>
+    /// UTC days of search totals to keep, including today.
+    /// </summary>
+    public int AnalyticsRetentionDays { get; set; } = 30;
+
     public Engine[] Engines { get; set; } = [];
     public Uri? Gateway { get; set; }
     public bool AllowForwarding { get; set; }
@@ -14,6 +27,8 @@ public sealed class BrowserOptions : IValidatableOptions
     {
         if (AdminToken != null && (AdminToken.Trim().Length < 32 || AdminToken.Trim() != AdminToken))
             yield return "Browser:AdminToken must have at least 32 characters without surrounding whitespace.";
+        if (AnalyticsRetentionDays is < 1 or > MaximumAnalyticsRetentionDays)
+            yield return $"Browser:AnalyticsRetentionDays must be between 1 and {MaximumAnalyticsRetentionDays}.";
         if (AllowForwarding && (Gateway is not { IsAbsoluteUri: true, Scheme: "https", AbsolutePath: "/", UserInfo: "", Query: "", Fragment: "" }))
             yield return "Browser:Gateway must be an authorised HTTPS origin when forwarding is enabled.";
         if (AllowForwarding && (Engines.Length is 0 or > 32 || Engines.Select(e => e.Name).Distinct().Count() != Engines.Length ||
