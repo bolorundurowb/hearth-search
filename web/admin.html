@@ -14,7 +14,7 @@
   <button class="menu" [attr.aria-expanded]="menu" (click)="menu = !menu">☰ {{ t(view) }}</button>
   <div class="workspace">
   <nav [class.expanded]="menu" aria-label="{{ t('Administration') }}">
-    @for (tab of ['Overview','Sites','Search index','Providers','Settings','System']; track tab) {
+    @for (tab of ['Overview','Sites','Search index','Analytics','Providers','Settings','System']; track tab) {
       <button [attr.aria-current]="view === tab ? 'page' : null" [disabled]="busy()"
         (click)="tab === 'Sites' ? jobs() : show(tab)">{{ t(tab) }}</button>
     }
@@ -88,11 +88,64 @@
         }
       }
     </section>
-  } @else if (view !== 'Add site' && view !== 'Edit schedule') {
+  } @else if (view !== 'Add site' && view !== 'Edit schedule' && view !== 'Analytics') {
   <div class="line">
     <small>{{ t('Updated') }} {{ when(data.sampled) }} · {{ t('Every 5 seconds') }}</small>
     <button (click)="refresh()" [disabled]="loading() || busy()">{{ t('Update status') }}</button>
   </div>
+  }
+  @if (view === 'Analytics') {
+    <section>
+      <div class="line"><h2>{{ t('Search analytics') }}</h2>
+        <button (click)="loadAnalytics()" [disabled]="busy()">{{ t('Refresh analytics') }}</button></div>
+      <p>{{ t('Daily totals only. Queries, result addresses and visitor details are never stored. Days use UTC.') }}</p>
+      @if (analytics(); as report) {
+        @if (!report.enabled) {
+          <p class="notice-box">{{ t('Collection is off. To start it, set') }} <code>Browser__SearchAnalytics=true</code> {{ t('and restart the service.') }}</p>
+        }
+        <label>{{ t('Period') }}<select [(ngModel)]="days" (ngModelChange)="loadAnalytics()">
+          @for (option of periods; track option) { <option [ngValue]="option">{{ period(option) }}</option> }
+        </select></label>
+        @if (report.days.length) {
+          @let total = report.total;
+          <dl>
+            <dt>{{ t('Searches') }}</dt><dd>{{ count(total.searches) }}</dd>
+            <dt>{{ t('Zero-result rate') }}</dt><dd>{{ rate(total) }}</dd>
+            <dt>{{ t('Average latency') }}</dt><dd>{{ average(total.averageMs) }}</dd>
+            @if (total.searches) {
+              <dt>{{ t('Half of searches') }}</dt><dd>{{ limit(total.medianUpToMs) }}</dd>
+              <dt>{{ t('95% of searches') }}</dt><dd>{{ limit(total.slowestUpToMs) }}</dd>
+            }
+            @if (report.clickMetrics || total.topClicks || total.otherClicks) {
+              <dt>{{ t('Clicks on the top three results') }}</dt><dd>{{ count(total.topClicks) }}</dd>
+              <dt>{{ t('Clicks on other results') }}</dt><dd>{{ count(total.otherClicks) }}</dd>
+            }
+          </dl>
+          <h3 id="daily">{{ t('Daily totals') }}</h3>
+          <div class="table" role="region" aria-labelledby="daily" tabindex="0">
+            <table>
+              <thead><tr>
+                <th scope="col">{{ t('Day') }}</th><th scope="col">{{ t('Searches') }}</th>
+                <th scope="col">{{ t('Zero-result rate') }}</th><th scope="col">{{ t('Average latency') }}</th>
+              </tr></thead>
+              <tbody>
+                @for (day of report.days; track day.day) {
+                  <tr><th scope="row">{{ dayName(day.day!) }}</th><td>{{ count(day.searches) }}</td><td>{{ rate(day) }}</td><td>{{ average(day.averageMs) }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <small>{{ t('Days without activity are not listed.') }}</small>
+        } @else if (report.enabled) {
+          <p>{{ t('No searches recorded in this period.') }}</p>
+        } @else { <p>{{ t('No saved totals in this period.') }}</p> }
+        @if (!report.clickMetrics) {
+          <p>{{ t('Click totals are off. They also need') }} <code>Browser__ClickMetrics=true</code>.</p>
+        }
+        <p>{{ t('Retention in days') }}: {{ report.retentionDays }}. {{ t('Older totals are deleted automatically.') }}</p>
+        <button type="button" class="danger" (click)="deleteAnalytics()" [disabled]="busy()">{{ t('Delete all totals') }}</button>
+      } @else if (busy()) { <p>{{ t('Loading analytics…') }}</p> }
+    </section>
   }
   @if (view === 'Overview') {
     <div class="tiles">

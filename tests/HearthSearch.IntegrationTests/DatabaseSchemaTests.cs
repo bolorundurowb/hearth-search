@@ -24,11 +24,11 @@ public sealed class DatabaseSchemaTests : IDisposable
             names.Add(reader.GetString(0));
 
         foreach (string table in new[] { "documents", "crawl_frontier", "crawl_jobs", "links",
-            "provider_settings", "crawl_defaults", "crawl_activity", "crawl_failures", "media", "index_changes", "search_authority", "result_reports", "query_events", "schema_migrations" })
+            "provider_settings", "search_analytics", "crawl_defaults", "crawl_activity", "crawl_failures", "media", "index_changes", "search_authority", "result_reports", "query_events", "schema_migrations" })
             Ensure.Must(names).Contain(table);
         reader.Close();
         command.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Ensure.Must(Convert.ToInt64(command.ExecuteScalar())).Be(8L);
+        Ensure.Must(Convert.ToInt64(command.ExecuteScalar())).Be(9L);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class DatabaseSchemaTests : IDisposable
             foreach (string statement in new[]
             {
                 "ALTER TABLE links DROP COLUMN anchor_text", "DROP TABLE result_reports",
-                "DROP TABLE provider_settings",
+                "DROP TABLE provider_settings", "DROP TABLE search_analytics",
                 "DROP TABLE crawl_defaults",
                 "DROP TABLE crawl_failures",
                 "DROP TABLE crawl_activity",
@@ -71,7 +71,7 @@ public sealed class DatabaseSchemaTests : IDisposable
         query.CommandText = "SELECT group_concat(id || document_id || document_version || operation || COALESCE(processed_at, '-'), ' ') FROM index_changes";
         Ensure.Must(query.ExecuteScalar()).Be("3a1upsert100 7b2delete- 8c1upsert-");
         query.CommandText = "SELECT COUNT(*) FROM schema_migrations";
-        Ensure.Must(Convert.ToInt64(query.ExecuteScalar())).Be(8L);
+        Ensure.Must(Convert.ToInt64(query.ExecuteScalar())).Be(9L);
     }
 
     [Fact]

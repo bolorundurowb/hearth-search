@@ -116,6 +116,8 @@ Set values with environment variables such as `Indexing__Path=/data/index`, comm
 | `RequireSignIn` | false | Require authentication for search and related APIs |
 | `Users` | empty | [Named operator and search-only accounts](features/access-control.md) |
 | `ClickMetrics` | false | Counts clicks by position, without queries or URLs |
+| `SearchAnalytics` | false | Keeps [daily search totals](features/search-analytics.md) without queries or URLs |
+| `AnalyticsRetentionDays` | 30 | UTC days of search totals to keep, including today (1–365) |
 | `AllowForwarding` | false | Lets users choose an external search engine |
 | `Gateway` | unset | HTTPS origin of the SearXNG gateway |
 | `Engines` | empty | Engines that users may choose |

@@ -32,6 +32,8 @@ Migration 7 adds `crawl_defaults` for [new crawl limits](crawl-administration.md
 
 Migration 8 adds `provider_settings` for [external provider controls](search-api.md#manage-external-providers). Each changed engine name stores an enabled flag and a consent revision. Back up the stopped instance before upgrading. Restore the prior backup before reverting to an older build. No index rebuild is required.
 
+Migration 9 adds `search_analytics` with a day number (days since 1 January 0001), a measure name and a total. It holds no queries or addresses. No index rebuild is needed. See [search analytics](search-analytics.md#storage-and-overhead).
+
 Indexes support document version, canonical URL, due frontier work, expired leases, job status, incoming and outgoing links, pending index changes and query retention. Index changes deliberately retain document IDs independently of the current document row so deletion events can survive removal of the document. All timestamps in the document contract and migration history are Unix milliseconds.
 
 The Core document storage contract exposes URL lookup and version-aware upsert. Infrastructure binds every data value as a parameter and opens a fresh non-pooled connection for each operation. A newer document version and its outbox event commit atomically. An equal or older version returns false without an event. Unique canonical URLs prevent competing IDs for the same canonical URL.

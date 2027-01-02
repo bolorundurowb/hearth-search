@@ -34,6 +34,7 @@ interface Settings {
   maximumQueryLength: number;
   defaultSafeSearch?: boolean;
   clickMetrics: boolean;
+  searchAnalytics: boolean;
 }
 interface Hit {
   title: string;

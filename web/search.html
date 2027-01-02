@@ -66,6 +66,9 @@
   @if (config()?.clickMetrics) {
     <p>{{ t('This instance counts result clicks by position without recording the URL or query in the metric.') }}</p>
   }
+  @if (config()?.searchAnalytics) {
+    <p>{{ t('This instance keeps daily search totals without recording queries, addresses or visitor details.') }}</p>
+  }
       </details>
     </div>
     <div class="panel">

@@ -12,7 +12,7 @@ The API serves the [Angular client](web-frontend.md) and JSON on the same origin
 | GET /api/search?q=bread | Web search. Optional `type=web\|images\|videos`, `page=1` to 100 for web, `safeSearch` (the instance `defaultSafeSearch` applies when omitted), `language` and `mode=local\|live\|blended`. Media uses page 1. Invalid input returns 400. |
 | GET /api/autocomplete?q=br | Local suggestions as a JSON array. Accepts `safeSearch`, with the same instance default when omitted. No personalised history is collected. |
 | GET /api/index/status | Index generation, checkpoint, pending changes, failures and rebuild progress. |
-| POST /api/click | Disabled (404) unless `Browser__ClickMetrics=true`. Accepts `{"rank":1}` for ranks 1–1000. The metric counts top-three and other clicks without URLs or query text. |
+| POST /api/click | Disabled (404) unless `Browser__ClickMetrics=true`. Accepts `{"rank":1}` for ranks 1–1000. The metric counts top-three and other clicks without URLs or query text. [Search analytics](search-analytics.md) can keep daily totals. |
 | GET /health/live and /health/ready | [Host checks](solution-scaffold.md). |
 
 Search responses use camel-case [search records](../../src/HearthSearch.Core/Search/SearchContracts.cs). Use `hasMore` for navigation. Local totals reflect the bounded candidate set. Live and blended totals count returned items on the current page. External estimates can be absent, so the last page may lead to an empty page. Titles and URLs are plain text. Only encoded snippets with highlight marks belong in an HTML binding. Angular sanitises this binding.
@@ -39,6 +39,7 @@ Set `Browser__AdminToken` from a secret store to a high-entropy token of at leas
 - The crawl endpoint also accepts a repeat interval, subdomain scope, excluded paths and a first visit time. See [crawl administration](crawl-administration.md#api) for these fields and for the job list, progress, preview, schedule, pause and resume endpoints.
 - GET `/api/crawl/{id}` returns the definition, numeric job state and counters. POST `/api/crawl/{id}/cancel` invalidates leases. See [continuous crawling](crawling-frontier-fetching-extraction.md).
 - GET `/api/configuration` returns the effective settings for the read-only Settings and System views. It omits the administrator token.
+- GET and DELETE `/api/analytics` read and delete [daily search totals](search-analytics.md#api).
 - POST `/api/index` with `{"action":"refresh"}` to request reader refresh or `{"action":"rebuild"}` to queue a durable rebuild. Both return 202. A pending rebuild returns 409. Poll index status for progress. Refresh does not wait for all pending changes to be indexed.
 
 ## Choosing a live provider
