@@ -1,4 +1,4 @@
-Hearth Search lets you search pages, images and videos from websites you choose. A new instance starts empty. Crawl a page before trying your first query.
+Hearth Search is a self-hosted search engine. It starts from seed URLs and can follow eligible public links to build a private crawled index. A new instance starts empty. A single instance cannot copy the entire internet. Crawl a page before trying your first query.
 
 | I want to… | Guide |
 | --- | --- |

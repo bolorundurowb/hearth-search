@@ -13,7 +13,7 @@ URL-encode search terms. Use `hasMore` to decide whether to request another web 
 | `GET /api/settings` | Read available engines and feature flags |
 | `GET /api/autocomplete?q=br` | Get local suggestions |
 | `GET /api/index/status` | Monitor pending changes and rebuilds |
-| `POST /api/crawl` | Start a crawl with a seed URL and limits. Set `allowExternal` to follow other public hosts. |
+| `POST /api/crawl` | Start a crawl with a seed URL and limits. `seeds` may add more starting URLs. Set `allowExternal` to follow other public hosts. |
 | `GET /api/crawl` | Protected health overview and paginated jobs |
 | `GET /api/crawl/{id}/progress` | Inspect crawl progress |
 | `PUT /api/crawl/{id}/schedule` | Edit recurring visits |
