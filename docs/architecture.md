@@ -6,7 +6,7 @@ Hearth Search is a self-hosted web search and discovery engine. An operator star
 
 The [browser](features/web-frontend.md#search-preferences-and-privacy) stores preferences, saved items and optional history on the device. Forwarding consent lives only in the current search component. The [reports API](features/search-api.md#result-reports) uses a dedicated bounded Turso worker and the existing administrator authentication filter for moderation. Reports have no effect on ranking or indexing.
 
-[Crawl administration](features/crawl-administration.md) stores each schedule in the scope of its crawl job. The frontier worker makes schedule edits and records visits and failures, so these writes share a transaction with the queue changes they describe.
+[Crawl administration](features/crawl-administration.md) stores each schedule in the scope of its crawl job. The same worker reads the optional `crawl_defaults` row for new jobs and replaces or removes it transactionally. The frontier worker makes schedule edits and records visits and failures, so these writes share a transaction with the queue changes they describe.
 
 ## Current implementation
 

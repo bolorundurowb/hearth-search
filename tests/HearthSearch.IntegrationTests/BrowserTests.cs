@@ -104,6 +104,13 @@ public sealed class BrowserTests
         await using (var app = Build(400, 500))
         {
             using var client = await Connect(app);
+            const string path = "configuration/defaults";
+            var auth = client.DefaultRequestHeaders.Authorization;
+            client.DefaultRequestHeaders.Authorization = null;
+            var values = new { sitePages = 80, siteDepth = 0, openWebPages = 45 };
+            Ensure.Must((await client.PutAsJsonAsync(path, values, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+            Ensure.Must((await client.DeleteAsync(path, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+            client.DefaultRequestHeaders.Authorization = auth;
             var open = await Limits(client, new { seed = "http://127.0.0.1/open", allowExternal = true, nextVisit = later });
             Ensure.Must(open.Limits.GetProperty("maximumPages").GetInt32()).Be(400);
             Ensure.Must(open.Limits.GetProperty("maximumDepth").ValueKind).Be(System.Text.Json.JsonValueKind.Null);
@@ -116,6 +123,9 @@ public sealed class BrowserTests
                     .Be(HttpStatusCode.BadRequest);
             Ensure.Must((await client.PostAsJsonAsync("crawl/preview", new { seed = "http://127.0.0.1/", sample = "https://other.test/", allowExternal = true }, token)).StatusCode)
                 .Be(HttpStatusCode.OK);
+            Ensure.Must((await client.PutAsJsonAsync(path, values, token)).StatusCode).Be(HttpStatusCode.OK);
+            foreach (var invalid in new[] { values with { sitePages = 0 }, values with { siteDepth = 21 }, values with { openWebPages = 501 } })
+                Ensure.Must((await client.PutAsJsonAsync(path, invalid, token)).StatusCode).Be(HttpStatusCode.BadRequest);
             await app.StopAsync(token);
         }
 
@@ -128,6 +138,12 @@ public sealed class BrowserTests
         Ensure.Must(stored.GetProperty("definition").GetProperty("limits").GetProperty("maximumPages").GetInt32()).Be(400);
         var capped = await Limits(second, new { seed = "http://127.0.0.1/capped", nextVisit = later });
         Ensure.Must(capped.Limits.GetProperty("maximumPages").GetInt32()).Be(60);
+        Ensure.Must(capped.Limits.GetProperty("maximumDepth").GetInt32()).Be(0);
+        var external = await Limits(second, new { seed = "http://127.0.0.1/web", allowExternal = true, nextVisit = later });
+        Ensure.Must(external.Limits.GetProperty("maximumPages").GetInt32()).Be(45);
+        Ensure.Must((await second.DeleteAsync("configuration/defaults", token)).StatusCode).Be(HttpStatusCode.OK);
+        var reset = await Limits(second, new { seed = "http://127.0.0.1/reset", allowExternal = true, nextVisit = later });
+        Ensure.Must(reset.Limits.GetProperty("maximumPages").GetInt32()).Be(50);
         await restarted.StopAsync(token);
 
         Microsoft.AspNetCore.Builder.WebApplication Build(int budget, int maximum) => Program.BuildApplication([
