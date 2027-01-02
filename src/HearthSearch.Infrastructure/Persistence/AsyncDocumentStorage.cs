@@ -25,6 +25,12 @@ public sealed class AsyncDocumentStorage : IAsyncDocumentStorage, IAsyncDisposab
         writers = new DatabaseWorkerQueue(options.WriteWorkers, options.QueueCapacity);
     }
 
+    public Task<DocumentSummary?> InspectAsync(string url, CancellationToken token) =>
+        readers.ExecuteAsync(() => storage.Inspect(url, token), token);
+
+    public Task<bool> RemoveAsync(string url, string id, long version, CancellationToken token) =>
+        writers.ExecuteAsync(() => storage.Remove(url, id, version, token), token);
+
     public Task<StoredDocument?> FindByUrlAsync(string canonicalUrl, CancellationToken cancellationToken)
     {
         if (Encoding.UTF8.GetByteCount(canonicalUrl) > maximumBatchBytes)

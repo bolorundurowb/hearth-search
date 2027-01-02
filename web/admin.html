@@ -335,13 +335,39 @@
       </dl>
       <details><summary>{{ t('Diagnostics') }}</summary><dl>
         <dt>{{ t('Generation') }}</dt><dd>{{ data.index.generation }}</dd>
+        <dt>{{ t('Pages scanned in current or last rebuild') }}</dt><dd>{{ data.index.scanned }}</dd>
+        <dt>{{ t('Superseded changes skipped') }}</dt><dd>{{ data.index.stale }}</dd>
         <dt>{{ t('Checkpoint') }}</dt><dd>{{ data.index.checkpoint }}</dd>
       </dl></details>
+      <p>{{ t('If indexing stalls, check disk space, permissions and service logs. Apply pending changes first. Rebuild if the index is missing or inconsistent.') }}</p>
       <p>{{ t('Apply pending changes now or rebuild from all stored pages. Search stays available during a rebuild.') }}</p>
       <div class="buttons">
         <button class="go" (click)="index('refresh')" [disabled]="busy()">{{ t('Apply pending changes') }}</button>
         <button (click)="index('rebuild')" [disabled]="busy() || data.index.rebuilding">{{ t('Rebuild') }}</button>
       </div>
+    </section>
+    <section>
+      <h2>{{ t('Inspect a stored page') }}</h2>
+      <form ngNativeValidate (ngSubmit)="inspectDocument()">
+        <label>{{ t('Document URL') }}
+          <input type="url" name="documentUrl" required maxlength="2048" [(ngModel)]="documentUrl"
+            (input)="inspected.set(null); message.set('')" [disabled]="busy()" />
+        </label>
+        <button class="go" type="submit" [disabled]="busy()">{{ t('Inspect URL') }}</button>
+      </form>
+      @if (inspected(); as page) {
+        <dl>
+          <dt>{{ t('Canonical URL') }}</dt><dd>{{ page.url }}</dd>
+          <dt>{{ t('Title') }}</dt><dd>{{ page.title || t('None') }}</dd>
+          <dt>{{ t('Version') }}</dt><dd>{{ page.version }}</dd>
+          <dt>{{ t('Last fetched') }}</dt><dd>{{ when(page.fetchedAt) }}</dd>
+          <dt>{{ t('Last updated') }}</dt><dd>{{ when(page.updatedAt) }}</dd>
+        </dl>
+        <p>{{ t('A crawl can add this page again. Edit each relevant schedule to exclude its path or host, including subdomains.') }}
+          <a routerLink="/admin" [queryParams]="{view:'Sites'}">{{ t('Manage crawl exclusions') }}</a>
+        </p>
+        <button type="button" (click)="removeDocument(page)" [disabled]="busy()">{{ t('Remove page') }}</button>
+      }
     </section>
   }
   </div></div>

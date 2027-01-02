@@ -16,7 +16,7 @@ Hearth Search builds a private crawled index of the public web from seed URLs. A
 | Save documents or import test data | [Transactional persistence and fixture import](features/transactional-persistence.md) |
 | Set up the first crawl, follow jobs and manage crawl schedules | [Crawl administration](features/crawl-administration.md) |
 | Schedule visits, enforce host limits and extract pages | [Crawling and recovery](features/crawling-frontier-fetching-extraction.md) |
-| Monitor indexing or rebuild a lost index | [Lucene.NET schema and recovery](features/lucene-index-schema.md) |
+| Inspect or remove pages, monitor indexing or rebuild a lost index | [Lucene.NET schema and recovery](features/lucene-index-schema.md) |
 | Search from a browser, manage jobs and configure engines | [Search API and external engines](features/search-api.md) |
 | Set search preferences, save results and review reports | [Search experience and privacy](features/web-frontend.md#search-preferences-and-privacy) |
 | Write queries and interpret results | [Local search](features/local-search.md) |
