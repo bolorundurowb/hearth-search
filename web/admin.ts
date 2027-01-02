@@ -62,6 +62,8 @@ interface Progress {
   nextVisit?: number;
   searchable: boolean;
   due: number;
+  hostCount: number;
+  hosts: { host: string; accepted: number; due: number }[];
 }
 
 const blank = () => ({

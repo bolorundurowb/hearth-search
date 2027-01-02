@@ -8,7 +8,8 @@ public sealed record JobSummary(string Id, string Site, string State, long? Star
 public sealed record VisitFailure(string JobId, string Host, string Reason, long Occurred);
 public sealed record JobPage(List<JobSummary> Jobs, bool More, long Active, List<VisitFailure> Failures);
 public sealed record JobProgress(CrawlJob Job, long? Visits, long? LastVisit, long? NextVisit, string? FirstDocument,
-    List<VisitFailure> Failures, long Due);
+    List<VisitFailure> Failures, long Due, int HostCount, List<HostProgress> Hosts);
+public sealed record HostProgress(string Host, long Accepted, long Due);
 
 internal sealed partial class CrawlFrontierStorage
 {
@@ -71,14 +72,17 @@ internal sealed partial class CrawlFrontierStorage
                 Read(connection, "SELECT MIN(due_at) FROM crawl_frontier WHERE job_id = $id AND status = 'pending'",
                     row => next = Optional(row, 0), ("$id", id));
             token.ThrowIfCancellationRequested();
-            long due = 0;
-            if (next.HasValue)
-                Read(connection, """
-                    SELECT COUNT(*) FROM crawl_frontier
-                    WHERE job_id = $id AND status = 'pending' AND due_at <= $now
-                    """, row => due = row.GetInt64(0), ("$id", id), ("$now", Now));
+            var hosts = new List<HostProgress>();
+            Read(connection, """
+                SELECT host, COUNT(*), SUM(CASE WHEN status = 'pending' AND due_at <= $now THEN 1 ELSE 0 END)
+                FROM crawl_frontier WHERE job_id = $id AND status <> 'excluded' GROUP BY host
+                """, row => hosts.Add(new(row.GetString(0), row.GetInt64(1), row.GetInt64(2))),
+                ("$id", id), ("$now", Now));
             token.ThrowIfCancellationRequested();
-            return new JobProgress(job, visits, last, next, document, Failures(connection, id), due);
+            var largest = hosts.OrderByDescending(host => host.Accepted)
+                .ThenBy(host => host.Host, StringComparer.Ordinal).Take(10).ToList();
+            return new JobProgress(job, visits, last, next, document, Failures(connection, id),
+                hosts.Sum(host => host.Due), hosts.Count, largest);
         }, token);
 
     public bool Edit(string id, CrawlScope scope, CancellationToken token) =>

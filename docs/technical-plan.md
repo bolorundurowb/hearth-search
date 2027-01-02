@@ -43,7 +43,7 @@ Use the supplied stylesheet as the starting point for theme implementation. Appl
 
 Build Hearth Search in C# on .NET 10. One application should serve queries while it crawls the public web from seed URLs and updates its private index. Preserve the search capabilities and browser experience documented in the GhostSearch audit while implementing storage and retrieval independently. Trademark and domain availability have not been checked.
 
-Administration starts a public-web crawl by default. The crawl API keeps a job on the seed host unless `allowExternal` is true. [Issue 106](https://github.com/bolorundurowb/hearth-search/issues/106) tracks the open-web crawl. Each job has an [operator page budget](features/crawl-administration.md#crawl-budget). Issue 82 tracks capacity measurements.
+Administration starts a public-web crawl by default. The crawl API keeps a job on the seed host unless `allowExternal` is true. [Issue 106](https://github.com/bolorundurowb/hearth-search/issues/106) defines the open-web crawl. Each job has an [operator page budget](features/crawl-administration.md#crawl-budget). Issue 82 tracks capacity measurements.
 
 The [Phase 0 source audit](phase-0/ghostsearch-audit.md) inventories the upstream schema, routes, ranking logic and dependencies. GhostSearch has no declared licence. Hearth Search will implement the required behaviour independently unless compatible reuse permission is established.
 
@@ -395,7 +395,7 @@ Preserve all required third-party notices, provide corresponding source for dist
 - [ ] C# application runs with Turso as authoritative persistent data store.
 - [ ] Database concurrency, bounded worker queues, caller-facing asynchronous completion and cancellation behaviour verified with load and conflict tests.
 - [ ] Continuous crawl and indexing with restart-safe durable jobs.
-- [ ] Open-web crawl from seed URLs into a private local index, within an operator budget, as tracked in #106.
+- [x] Open-web crawl from seed URLs into a private local index, within an operator budget, as defined in #106.
 - [ ] Search continues while crawling, indexing and rebuilding.
 - [ ] Web, image, video and supported query operators validated.
 - [ ] Live provider supported or its remaining availability limitation documented.

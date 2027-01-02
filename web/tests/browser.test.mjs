@@ -184,6 +184,8 @@ test('an administrator crawls a site and follows its progress', async (t) => {
   await click(page, 'Update status');
   await page.getByText(/First page searchable/).waitFor();
   await page.getByText('Scheduled for later · 15').waitFor();
+  await page.getByRole('heading', { name: 'Discovered hosts · 1' }).waitFor();
+  await page.getByText('15 accepted URLs · 0 due now').waitFor();
   await shot(page, 'progress');
   page.once('dialog', dialog => dialog.accept());
   await click(page, 'Pause');

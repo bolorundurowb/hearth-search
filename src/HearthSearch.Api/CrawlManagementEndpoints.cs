@@ -87,7 +87,8 @@ internal static class CrawlManagementEndpoints
                 searcher.Search(new TermQuery(new Term(IndexFields.Id, document)), 1).TotalHits > 0, token);
             return Results.Ok(new
             {
-                progress.Job, progress.Due, progress.Visits, progress.LastVisit, progress.NextVisit, progress.Failures, searchable
+                progress.Job, progress.Due, progress.Visits, progress.LastVisit, progress.NextVisit, progress.Failures, searchable,
+                progress.HostCount, progress.Hosts
             });
         });
         admin.MapPost("/crawl/preview", IResult (BrowserEndpoints.CrawlInput input, IUrlNormalizer normalizer,

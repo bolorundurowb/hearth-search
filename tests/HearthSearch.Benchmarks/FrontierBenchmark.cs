@@ -46,10 +46,20 @@ internal static class FrontierBenchmark
             }
         }
 
+        var progress = new List<double>();
+        for (int round = 0; round < LeaseRounds; round++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            if ((await frontier.ProgressAsync("benchmark", CancellationToken.None))!.HostCount != HostCount + 1)
+                throw new InvalidOperationException("Unexpected host count.");
+            progress.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+
         Console.WriteLine($"{UrlCount} pending URLs across {HostCount} hosts.");
         Report($"Enqueue {database.BatchSize} URLs", enqueue);
         Report($"Lease {LeaseSize} URLs", lease);
         Report("Complete one lease", complete);
+        Report("Read job progress", progress);
     }
 
     private static void Report(string name, List<double> values)
