@@ -4,8 +4,8 @@ Operators use the administration page to make an empty instance searchable, chec
 
 ## First crawl
 
-1. Set `Browser__AdminToken` to a random secret of at least 32 characters and restart the service. Use HTTPS. See the [operations guide](../operations.md).
-2. Open **Administration** from the page header and [connect](../design/administration/connect.png) with the token. The setup instructions appear only when no token is configured.
+1. [Configure a named operator](access-control.md) or set `Browser__AdminToken` to a random secret of at least 32 characters and restart the service. Use HTTPS. See the [operations guide](../operations.md).
+2. Sign in as an operator and open **Administration**, or [connect](../design/administration/connect.png) with the deployment token.
 3. Select **Set up first crawl** on the [overview](../design/administration/setup.png). The button is available when the instance is ready.
 4. [Enter the starting URL](../design/administration/add-site.png), how often to repeat the crawl and when to start. You can add more starting URLs. Open **Crawl limits and scope** to set a page limit, follow the public web or stay on the seed host, and exclude paths or hosts. Use **Preview match** to test a URL against the scope. A public-web crawl follows eligible links onto other hosts until the page limit is reached. Leave the limits blank to use the [default budget](#crawl-budget). One instance cannot copy the entire internet.
 5. Follow the [job](../design/administration/progress.png) until it reports **First page searchable**.
@@ -91,7 +91,7 @@ When a page in a recurring job uses all its attempts, it is tried again after th
 
 ## API
 
-All endpoints need the administration token. Responses are not cached.
+All endpoints require an operator session or the administration token. Responses are not cached.
 
 | Method and path | Purpose |
 | --- | --- |

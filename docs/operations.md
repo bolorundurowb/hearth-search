@@ -112,7 +112,9 @@ Set values with environment variables such as `Indexing__Path=/data/index`, comm
 
 | Setting | Default | Purpose |
 | --- | ---: | --- |
-| `AdminToken` | unset | Secret for crawl and index administration. All administrative requests are refused when it is unset. |
+| `AdminToken` | unset | Optional long-lived operator credential |
+| `RequireSignIn` | false | Require authentication for search and related APIs |
+| `Users` | empty | [Named operator and search-only accounts](features/access-control.md) |
 | `ClickMetrics` | false | Counts clicks by position, without queries or URLs |
 | `SearchAnalytics` | false | Keeps [daily search totals](features/search-analytics.md) without queries or URLs |
 | `AnalyticsRetentionDays` | 30 | UTC days of search totals to keep, including today (1–365) |
@@ -136,7 +138,7 @@ Logs are written to the console as one JSON object per line. Use `Logging__LogLe
 
 ## Secrets
 
-`Browser__AdminToken` is the only secret that the application reads. Use a random value of at least 32 characters, for example the output of `openssl rand -hex 32`.
+Keep `Browser__AdminToken` and each `Browser__Users__N__Key` secret. See [initial setup and recovery](features/access-control.md#change-access-and-recover-administration). Generate a distinct random value of at least 32 characters, for example the output of `openssl rand -hex 32`.
 
 - Supply it through an environment variable from a secret store. Do not put it on the command line, where other users of the machine can read it, or in a file under version control.
 - To change it, update the secret and restart the application. The old token stops working immediately.

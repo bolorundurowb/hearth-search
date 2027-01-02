@@ -49,7 +49,7 @@ In **Administration → Search index**, enter the full URL and choose **Inspect 
 
 A later crawl can add the page again. Follow **Manage crawl exclusions** to **Sites** and [edit each relevant schedule](crawl-administration.md#site-schedules) first. Exclude a path prefix or a host. A host exclusion also covers its subdomains. If an exclusion would block a seed, cancel the job and create one with a different seed. Removing a document leaves crawl queues and budgets unchanged.
 
-Both endpoints require the administration token and return uncached responses. URLs travel in JSON request bodies. Avoid logging those bodies.
+Both endpoints require [operator access](access-control.md) and return uncached responses. URLs travel in JSON request bodies. Avoid logging those bodies.
 
 | POST endpoint | Request and result |
 | --- | --- |

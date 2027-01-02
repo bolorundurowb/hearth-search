@@ -4,7 +4,9 @@ Hearth Search is a self-hosted web search and discovery engine. An operator star
 
 ## Search preferences and reports
 
-The [browser](features/web-frontend.md#search-preferences-and-privacy) stores preferences, saved items and optional history on the device. Forwarding consent lives only in the current search component. The [reports API](features/search-api.md#result-reports) uses a dedicated bounded Turso worker and the existing administrator authentication filter for moderation. Reports have no effect on ranking or indexing.
+The API enforces [search and operator permissions](features/access-control.md) on separate endpoint groups. Accounts are deployment-managed. Expiring sessions are process-local and revocable. The deployment token remains available for recovery and existing clients.
+
+The [browser](features/web-frontend.md#search-preferences-and-privacy) stores preferences, saved items and optional history on the device. Forwarding consent lives only in the current search component. The [reports API](features/search-api.md#result-reports) uses a dedicated bounded Turso worker and the operator access filter for moderation. Reports have no effect on ranking or indexing.
 
 [Search analytics](features/search-analytics.md) counts searches in memory and saves daily totals through its own bounded Turso worker, so a search never waits for the database. Its recording interface accepts only durations and flags, which keeps queries and addresses out of storage.
 

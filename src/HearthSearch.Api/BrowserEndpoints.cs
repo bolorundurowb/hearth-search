@@ -1,7 +1,5 @@
 using System.Globalization;
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
 using HearthSearch.Core.Configuration;
 using HearthSearch.Core.Crawling;
 using HearthSearch.Core.Diagnostics;
@@ -51,7 +49,10 @@ public static class BrowserEndpoints
             branch => branch.UseResponseCompression());
         app.UseDefaultFiles();
         app.UseStaticFiles();
-        var api = app.MapGroup("/api");
+        var sessions = app.Services.GetRequiredService<BrowserSessions>();
+        var api = app.MapGroup("/api").AddEndpointFilter(sessions.Search);
+        var admin = app.MapGroup("/api").AddEndpointFilter(sessions.Operator);
+        sessions.Map(app, admin, source);
         api.MapGet("/settings", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -64,7 +65,7 @@ public static class BrowserEndpoints
                 engines, gateway = engines.Length > 0 ? options.Gateway!.Authority : null,
                 source, options.ClickMetrics, options.SearchAnalytics, search.MaximumQueryLength,
                 defaultSafeSearch = search.DefaultSafeSearch,
-                administration = options.AdminToken != null
+                administration = options.HasOperator, tokenAccess = options.AdminToken != null
             };
         });
         api.MapGet("/search", async Task<IResult> (string q, SearchRouter router, HttpContext context,
@@ -116,15 +117,7 @@ public static class BrowserEndpoints
         });
 
         api.MapGet("/index/status", (IndexWorker worker) => worker.Status);
-        var admin = api.MapGroup("").AddEndpointFilter((context, next) =>
-        {
-            context.HttpContext.Response.Headers.CacheControl = "no-store";
-            var auth = context.HttpContext.Request.Headers.Authorization.ToString();
-            return options.AdminToken != null && CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + options.AdminToken))
-                ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
-        });
-        if (options.AdminToken != null) ReportEndpoints.Map(api, admin);
+        if (options.HasOperator) ReportEndpoints.Map(api, admin);
         object ProviderList(ILiveSearchProvider live) => new
         {
             options.AllowForwarding,

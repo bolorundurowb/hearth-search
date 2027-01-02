@@ -95,6 +95,12 @@ before(async () => {
       ...process.env,
       ASPNETCORE_URLS: address,
       Browser__AdminToken: token,
+      Browser__Users__0__Name: 'Ada',
+      Browser__Users__0__Key: 'reader-0123456789abcdef0123456789abcdef',
+      Browser__Users__0__Role: 'search-only',
+      Browser__Users__1__Name: 'Ola',
+      Browser__Users__1__Key: 'operator-0123456789abcdef0123456789abcdef',
+      Browser__Users__1__Role: 'operator',
       Browser__SearchAnalytics: 'true',
       Browser__ClickMetrics: 'true',
       Browser__AllowForwarding: 'true',
@@ -533,6 +539,10 @@ for (const colorScheme of ['light', 'dark'])
         assert.ok(overflow <= 0, `${view} scrolls sideways by ${overflow} pixels`);
       };
       await check('home');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
+      await page.getByLabel('Account name').waitFor();
+      await check('sign in');
+      await page.getByRole('button', { name: 'Continue anonymously' }).press('Enter');
       await page.getByRole('link', { name: 'Preferences' }).click();
       await page.getByRole('heading', { name: 'Search preferences' }).waitFor();
       await check('preferences');
@@ -704,4 +714,51 @@ test('operators inspect and confirm removal by keyboard', async t => {
   await page.getByText(/Page removed/).waitFor();
   assert.equal((await post('inspect', { url })).status, 404);
   assert.equal((await post('remove', data)).status, 409);
+});
+
+test('named accounts sign in and sign out using the keyboard', async t => {
+  const page = await open(t);
+  const login = async (name, key) => {
+    await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
+    await page.getByLabel('Account name').fill(name);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(key);
+    await page.keyboard.press('Enter');
+  };
+  await login('Ada', 'incorrect');
+  await page.getByText('Check your account name and access key.').waitFor();
+  await page.getByLabel('Access key').fill('reader-0123456789abcdef0123456789abcdef');
+  await page.getByLabel('Access key').press('Enter');
+  await page.getByText('Ada · Search only').waitFor();
+  await field(page).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Administration' }).count(), 0);
+  await page.getByRole('button', { name: 'Sign out' }).press('Enter');
+  await login('Ola', 'operator-0123456789abcdef0123456789abcdef');
+  await page.getByRole('link', { name: 'Administration' }).press('Enter');
+  await page.getByText('Recent sites').waitFor();
+  await page.getByRole('button', { name: 'Sign out' }).press('Enter');
+  await page.getByLabel('Admin token').waitFor();
+});
+
+test('the private sign-in screen gates search and returns after revocation', async t => {
+  const page = await open(t);
+  await page.route('**/api/access', async route => {
+    const access = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...access, requireSignIn: true } });
+  });
+  await page.reload();
+  await page.getByLabel('Account name').fill('Ada');
+  assert.equal(await field(page).count(), 0);
+  assert.equal(await page.getByText('Continue anonymously').count(), 0);
+  await page.getByLabel('Access key').fill('reader-0123456789abcdef0123456789abcdef');
+  await page.getByLabel('Access key').press('Enter');
+  await field(page).waitFor();
+  const revoked = await fetch(address + '/api/sessions/Ada', {
+    method: 'DELETE', headers: { Authorization: 'Bearer ' + token },
+  });
+  assert.equal(revoked.status, 204);
+  await field(page).fill('oven');
+  await page.keyboard.press('Enter');
+  await page.getByText('Your session ended. Sign in again.').waitFor();
+  assert.equal(await field(page).count(), 0);
 });

@@ -1,0 +1,34 @@
+@if (access(); as policy) {
+  @if (!session() && (policy.requireSignIn || signingIn || expired())) {
+    <main class="access">
+      <form (ngSubmit)="signIn()" ngNativeValidate>
+        <img src="/icon.png" width="44" alt="" />
+        <h1>{{ t('Sign in to Hearth Search') }}</h1>
+        <p>{{ t('Use the account name and access key supplied by your operator. Sessions last 15 minutes in this tab.') }}</p>
+        @if (expired()) { <p role="alert">{{ t('Your session ended. Sign in again.') }}</p> }
+        @if (error()) { <p role="alert">{{ t(error()) }}</p> }
+        <label>{{ t('Account name') }}<input name="name" required maxlength="64" autocomplete="username" [(ngModel)]="name" /></label>
+        <label>{{ t('Access key') }}<input name="key" type="password" required autocomplete="current-password" [(ngModel)]="key" /></label>
+        <button class="go" [disabled]="busy()">{{ t('Sign in') }}</button>
+        @if (!policy.requireSignIn) {
+          <button type="button" [disabled]="busy()" (click)="signingIn = false; expired.set(false); key = ''; error.set('')">{{ t('Continue anonymously') }}</button>
+        }
+        <a [href]="policy.source">{{ t('Source code for this version ↗') }}</a>
+      </form>
+    </main>
+  } @else {
+    @if (policy.accounts) {
+      <div class="account-bar">
+        @if (session(); as user) {
+          <span>{{ user.name }} · {{ t(user.role === 'operator' ? 'Operator' : 'Search only') }}</span>
+          <button [disabled]="busy()" (click)="signOut()">{{ t('Sign out') }}</button>
+        } @else {
+          <button (click)="signingIn = true">{{ t('Sign in') }}</button>
+        }
+      </div>
+    }
+    <router-outlet />
+  }
+} @else if (error()) {
+  <p role="alert">{{ t(error()) }} <button (click)="load()">{{ t('Retry') }}</button></p>
+}

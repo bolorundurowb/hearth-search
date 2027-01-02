@@ -7,6 +7,26 @@ namespace HearthSearch.UnitTests;
 public sealed class ConfigurationOptionsTests
 {
     [Fact]
+    public void PrivateSearchRequiresAnOperatorAndUniqueCredentials()
+    {
+        var options = new BrowserOptions { RequireSignIn = true };
+        Ensure.Must(options.Validate().Any()).BeTrue();
+        var user = new BrowserUser { Name = "Ada", Role = "search-only", Key = Guid.NewGuid().ToString("N") };
+        options.Users = [user];
+        Ensure.Must(options.Validate().Any()).BeTrue();
+        user.Role = "operator";
+        Ensure.Must(options.Validate()).BeEmpty();
+        options.AdminToken = user.Key;
+        Ensure.Must(options.Validate().Any()).BeTrue();
+        options.AdminToken = null;
+        options.Users = [user, new() { Name = "ada", Role = "operator", Key = Guid.NewGuid().ToString("N") }];
+        Ensure.Must(options.Validate().Any()).BeTrue();
+        options.Users = [user];
+        user.Name = "admin";
+        Ensure.Must(options.Validate().Any()).BeTrue();
+    }
+
+    [Fact]
     public void DefaultsMatchInitialOperatingSettings()
     {
         var database = new DatabaseOptions();

@@ -28,7 +28,7 @@ public static class Program
 {
     public static void Main(string[] args) => BuildApplication(args).Run();
 
-    public static WebApplication BuildApplication(string[] args)
+    public static WebApplication BuildApplication(string[] args, TimeProvider? clock = null)
     {
         var builder = WebApplication.CreateBuilder(args);
 
@@ -52,7 +52,8 @@ public static class Program
             new AsyncDocumentStorage(services.GetRequiredService<IOptions<DatabaseOptions>>().Value));
         builder.Services.AddSingleton<LuceneSearcherSource>(services =>
             new LuceneSearcherSource(services.GetRequiredService<IOptions<IndexingOptions>>().Value));
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(clock ?? TimeProvider.System);
+        builder.Services.AddSingleton<BrowserSessions>();
         builder.Services.AddSingleton<ISearchService>(services => new SearchService(
             services.GetRequiredService<LuceneSearcherSource>(),
             services.GetRequiredService<IOptions<SearchOptions>>().Value,
@@ -113,6 +114,11 @@ public static class Program
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
+            options.AddFixedWindowLimiter("sign-in", limit =>
+            {
+                limit.Window = TimeSpan.FromMinutes(1);
+                limit.PermitLimit = 60;
+            });
             options.AddFixedWindowLimiter("reports", limit =>
             {
                 limit.Window = TimeSpan.FromMinutes(1);
