@@ -17,7 +17,7 @@ public static class BrowserEndpoints
 {
     public sealed record CrawlInput(string Seed, int MaximumPages = 100, int MaximumDepth = 3,
         int? IntervalHours = null, bool IncludeSubdomains = false, string[]? Exclusions = null,
-        DateTimeOffset? NextVisit = null, string? Sample = null);
+        DateTimeOffset? NextVisit = null, string? Sample = null, bool AllowExternal = false);
     public sealed record IndexInput(string Action);
     public sealed record ClickInput(int Rank);
 
