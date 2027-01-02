@@ -163,6 +163,8 @@ Index document ID/version, normalised URL, host, file extension, title, headings
 
 Use Turso as the authoritative document repository. In the document transaction, also append an index change. The worker processes changes in bounded batches, uses stable document IDs to upsert or delete, and commits Lucene before acknowledging the events in Turso. If a crash occurs before acknowledgement, replay the idempotent operation. Reject stale versions, including stale deletion events. Searcher refresh and durable commit have independent intervals. Acknowledgement requires durable commit.
 
+Administrators can [inspect and remove a stored page](features/lucene-index-schema.md#inspect-and-remove-a-page) by URL. Removal checks the document ID and version and records the delete in the same transaction.
+
 Report the active generation, schema and analyser versions, indexing lag, last durable checkpoint and counts of stale and failed events. To [rebuild the index](features/lucene-index-schema.md#rebuild-and-loss-recovery), scan versioned documents into a separate directory and replay pending events up to the latest sequence sampled after the scan. Publish the committed generation atomically. Let queries on the previous generation finish before releasing its files. If the index is lost, repeat the scan from Turso.
 
 Deploy one application instance per local index initially. Future replicas each require their own synchronised index or an explicit index service.

@@ -74,6 +74,7 @@ Changing the settings affects new jobs only. Existing jobs keep their stored lim
 | Repeat interval | 1 to 8,760 hours. A new interval applies after each page's next visit. |
 | Next visit | Moves queued pages to this time, except pages waiting to retry. Leave it blank to keep the current times. |
 | Scope | Public web, the seed host, or the seed host and its subdomains. New jobs default to the public web. |
+| Excluded hosts | Up to 32 hosts, including their subdomains. The seeds must remain in scope. |
 | Excluded paths | Up to 32 case-sensitive path prefixes. The seed must stay in scope. |
 
 Saving a schedule applies the exclusions to queued pages and to visits in progress. The result of an excluded visit in progress is discarded. Removing an exclusion returns its pages to the queue. Excluded pages still count towards the page limit. Pages that are already indexed remain searchable.
@@ -82,7 +83,7 @@ When a page in a recurring job uses all its attempts, it is tried again after th
 
 ## Index, reports and configuration
 
-- **Search index** applies pending changes or rebuilds the index from all stored pages. Search stays available during a rebuild. The index generation and checkpoint are under **Diagnostics**.
+- **Search index** applies pending changes or rebuilds the index from all stored pages. Search stays available during a rebuild. The index generation and checkpoint are under **Diagnostics**. You can also [inspect and remove a stored page](lucene-index-schema.md#inspect-and-remove-a-page).
 - **Review reports** filters result reports by status and category and links to each reported page.
 - **Settings** includes [new crawl defaults](#instance-settings). **System** shows deployment-managed database and indexing values.
 

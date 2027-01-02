@@ -43,9 +43,28 @@ Indexing RefreshInterval controls reader visibility. CommitInterval controls dur
 
 Use `GET /api/index/status` to check the active directory, Lucene commit number, schema and analyser versions, last acknowledged sequence and most recent pending count. Commit numbers apply within one directory. Stale event and failure counts reset when the process restarts. During a rebuild, the status shows how many documents the worker has scanned. The final count remains available until the next rebuild.
 
+## Inspect and remove a page
+
+In **Administration → Search index**, enter the full URL and choose **Inspect URL**. The lookup uses the crawler’s URL normalisation and reads the authoritative Turso record, including pages still waiting for indexing. It makes no network request. Check the canonical address, title, version and dates before choosing **Remove page**. Confirm the address in the dialogue. There is no undo.
+
+A later crawl can add the page again. Follow **Manage crawl exclusions** to **Sites** and [edit each relevant schedule](crawl-administration.md#site-schedules) first. Exclude a path prefix or a host. A host exclusion also covers its subdomains. If an exclusion would block a seed, cancel the job and create one with a different seed. Removing a document leaves crawl queues and budgets unchanged.
+
+Both endpoints require the administration token and return uncached responses. URLs travel in JSON request bodies. Avoid logging those bodies.
+
+| POST endpoint | Request and result |
+| --- | --- |
+| `/api/index/inspect` | Send `url`. Returns the canonical URL, ID, title limited to 300 characters, version as a decimal string and fetch and update times in Unix milliseconds. A missing record returns 404. |
+| `/api/index/remove` | Send the returned `url`, `id` and `version`. A changed or missing record returns 409. Inspect again before deciding whether to retry. A 202 confirms database removal and requests an index refresh. |
+
+The transaction removes the page, media, outgoing links and authority scores, clears document references and records a versioned delete. Destinations that lost anchor text receive new versions and index changes. Incoming links retain their destination URLs. Search results can lag until replay. Rebuilding from the database preserves removal. This operation does not erase backups or references in other pages.
+
+If a request times out, inspect again. For a growing backlog, check the failure count, logs, free space and permissions. Apply pending changes before requesting a rebuild. A rebuild conflict means another request is queued or running. Follow **Diagnostics** for the generation, checkpoint, scanned pages and superseded changes. See [operations](../operations.md#monitoring).
+
+For [issue 60](https://github.com/bolorundurowb/hearth-search/issues/60), `ConfirmedRemovalSurvivesReplayAndRebuild` verifies stale confirmation, the delete event, anchor updates and a rebuild scan after acknowledgement. The browser suite covers protected access, dismissal and confirmation by keyboard, and inspection in both themes at 360 and 1280 pixels.
+
 ## Rebuild and loss recovery
 
-Create an empty file named REBUILD in the configured index root to request a rebuild. The worker checks between batches. Requests coalesce until it removes the file. Keep the root writable and exclusive to one application process. No remote administration route is exposed.
+Create an empty file named REBUILD in the configured index root to request a rebuild. The worker checks between batches. Requests coalesce until it removes the file. Keep the root writable and exclusive to one application process. Authorised operators can also select **Rebuild** in **Search index**.
 
 On first start, upgrade from a flat index, or restart with a missing active index, the service records the request before opening Lucene. An existing compatible flat index remains searchable during migration. Without a usable prior snapshot, queries see an empty index until activation. For damaged or incompatible files, stop the service, move the index root aside and restart with the authoritative database intact.
 

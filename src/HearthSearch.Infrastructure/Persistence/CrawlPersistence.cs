@@ -92,15 +92,7 @@ internal sealed partial class CrawlFrontierStorage
             }
             affected.UnionWith(previousAnchors.Keys);
             foreach (string destination in affected)
-            {
-                token.ThrowIfCancellationRequested();
-                Change(connection, "UPDATE documents SET version = version + 1 WHERE canonical_url = $url AND id <> $id",
-                    ("$url", destination), ("$id", id));
-                Change(connection, """
-                    INSERT INTO index_changes(document_id, document_version, operation)
-                    SELECT id, version, 'upsert' FROM documents WHERE canonical_url = $url AND id <> $id
-                    """, ("$url", destination), ("$id", id));
-            }
+                DocumentStorage.RefreshAnchorTarget(connection, id, destination, token);
             foreach (var item in page.Media.DistinctBy(item => (item.Kind, item.Url)))
             {
                 token.ThrowIfCancellationRequested();
