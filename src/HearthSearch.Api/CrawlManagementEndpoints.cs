@@ -17,6 +17,7 @@ internal static class CrawlManagementEndpoints
         if (string.IsNullOrWhiteSpace(input.Seed) || input.Seed.Length > 2048 ||
             input.MaximumPages is < 1 or > 100000 || input.MaximumDepth is < 0 or > 20 ||
             input.IntervalHours is < 1 or > 8760 || input.Exclusions?.Length > 32 ||
+            input.ExcludedHosts?.Length > 32 ||
             !Uri.TryCreate(input.Seed, UriKind.Absolute, out var raw) || raw.UserInfo.Length > 0 ||
             normalizer.Normalize(input.Seed) is not { } seed || seed.AbsoluteUri.Length > 2048)
             return null;
@@ -25,11 +26,15 @@ internal static class CrawlManagementEndpoints
         if (paths.Any(path => string.IsNullOrEmpty(path) || path.Length > 256 || !path.StartsWith('/') ||
             path.Contains('?') || path.Contains('#') || path.Contains('\\') || path.Any(char.IsControl)))
             return null;
+        var hosts = (input.ExcludedHosts ?? []).Select(host => host.Trim().TrimEnd('.')).ToArray();
+        if (hosts.Any(host => host.Length is 0 or > 253 || Uri.CheckHostName(host) == UriHostNameType.Unknown))
+            return null;
         var scope = new CrawlScope([seed.IdnHost], input.IncludeSubdomains, input.AllowExternal)
         {
             IntervalHours = input.IntervalHours,
             FirstVisit = input.NextVisit,
-            ExcludedPaths = paths.Select(path => new Uri("https://example.org" + path).AbsolutePath).Distinct().ToArray()
+            ExcludedPaths = paths.Select(path => new Uri("https://example.org" + path).AbsolutePath).Distinct().ToArray(),
+            ExcludedHosts = hosts.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
         };
         return scope.Allows(seed) ? new([seed], scope, new(input.MaximumPages, input.MaximumDepth)) : null;
     }
