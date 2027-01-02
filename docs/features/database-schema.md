@@ -34,6 +34,8 @@ Migration 8 adds `provider_settings` for [external provider controls](search-api
 
 Migration 9 adds `search_analytics` with a day number (days since 1 January 0001), a measure name and a total. It holds no queries or addresses. No index rebuild is needed. See [search analytics](search-analytics.md#storage-and-overhead).
 
+Migration 10 creates `operator_audit` and `operator_alerts` with indexes for retention and active incidents. It adds `failures_time` on `crawl_failures(occurred)` for the rolling failure count. See [operator alerts and audit retention](operator-alerts.md#configuration-and-retention).
+
 Indexes support document version, canonical URL, due frontier work, expired leases, job status, incoming and outgoing links, pending index changes and query retention. Index changes deliberately retain document IDs independently of the current document row so deletion events can survive removal of the document. All timestamps in the document contract and migration history are Unix milliseconds.
 
 The Core document storage contract exposes URL lookup and version-aware upsert. Infrastructure binds every data value as a parameter and opens a fresh non-pooled connection for each operation. A newer document version and its outbox event commit atomically. An equal or older version returns false without an event. Unique canonical URLs prevent competing IDs for the same canonical URL.

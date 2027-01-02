@@ -142,6 +142,10 @@ export class Admin implements OnDestroy {
     'Rebuild': 'Check service logs, free space and permissions. Verify a successful rebuild in Search index.',
   };
 
+  recentlyRecovered(at: number, sampled: string) {
+    return Date.parse(sampled) - at < 5 * 60_000;
+  }
+
   acknowledge(incident: Incident) {
     this.send('POST', '/alerts/' + incident.id + '/acknowledge', {}, () => {
       this.message.set('Alert acknowledged. Monitoring continues until recovery.');

@@ -785,4 +785,6 @@ test('operators acknowledge an alert by keyboard and see recovery', async t => {
   incident.recovered = Date.now();
   await page.getByRole('button', { name: 'Update status' }).press('Enter');
   await page.getByText('Index lag · Recovered', { exact: true }).waitFor();
+  await click(page, 'Overview');
+  await page.getByRole('status').filter({ hasText: 'Recovered · Index lag' }).waitFor();
 });

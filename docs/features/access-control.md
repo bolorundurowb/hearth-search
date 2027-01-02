@@ -4,7 +4,7 @@
 
 ## Permissions
 
-| Visitor | Search, suggestions, settings, index status, click metrics and report submission | Crawl, index, configuration, report moderation and session revocation |
+| Visitor | Search, suggestions, settings, index status, click metrics and report submission | Crawl, index, configuration, report moderation, session revocation and [Operations](operator-alerts.md) |
 | --- | --- | --- |
 | Anonymous | Allowed unless `Browser__RequireSignIn=true` | Denied |
 | Search-only account | Allowed | Denied |

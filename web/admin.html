@@ -98,7 +98,9 @@
     @if (operations(); as log) {
       @if (view === 'Overview') {
         @for (alert of log.alerts; track alert.id) {
-          @if (!alert.acknowledged && !alert.recovered) {
+          @if (alert.recovered && recentlyRecovered(alert.recovered, data.sampled)) {
+            <p class="notice-box" role="status">{{ t('Recovered') }} · {{ t(alert.kind) }} · {{ when(alert.recovered) }}</p>
+          } @else if (!alert.acknowledged && !alert.recovered) {
             <p class="notice-box" role="alert">{{ t('Active alert') }} · {{ t(alert.kind) }}
               <button (click)="show('Operations')">{{ t('Review alert') }}</button>
             </p>

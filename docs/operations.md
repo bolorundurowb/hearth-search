@@ -147,6 +147,8 @@ The database contains the text of every crawled page. Protect the database, its 
 
 ## Monitoring
 
+[Operator alerts and audit trail](features/operator-alerts.md) explains the thresholds for repeated crawl failures, pending index changes and failed rebuilds. Use **Administration → Operations** to acknowledge incidents and check recovery. Back up the stopped database before migration 10.
+
 | Signal | What to look for |
 | --- | --- |
 | `GET /health/live` | The process answers requests. |
