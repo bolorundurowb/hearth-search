@@ -2,6 +2,7 @@ import { Component, HostListener, inject, signal, OnDestroy } from '@angular/cor
 import { HttpClient } from '@angular/common/http';
 import { RouterLink, Router, ActivatedRoute } from '@angular/router';
 import { locale, t } from './locale';
+import { session } from './session';
 import { FormsModule } from '@angular/forms';
 import { Subscription, timer, forkJoin, of } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -92,7 +93,8 @@ export class Admin implements OnDestroy {
   readonly t = t;
   readonly reports = signal<Report[] | null>(null);
   readonly date = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'medium' });
-  token = sessionToken;
+  readonly session = session;
+  token = session()?.role === 'operator' ? session()!.token : session() ? '' : sessionToken;
   keys = Object.keys;
   now = Date.parse;
   reveal = false;
@@ -100,6 +102,7 @@ export class Admin implements OnDestroy {
   later = false;
   custom = false;
   menu = false;
+  tokenAccess = signal(true);
   configured = signal<boolean | null>(null);
   defaults?: Defaults;
   maximum = 0;
@@ -135,7 +138,10 @@ export class Admin implements OnDestroy {
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   constructor() {
-    this.http.get<{administration:boolean}>('/api/settings').subscribe(v => this.configured.set(v.administration));
+    this.http.get<{administration:boolean; tokenAccess:boolean}>('/api/settings').subscribe(v => {
+      this.configured.set(v.administration);
+      this.tokenAccess.set(v.tokenAccess);
+    });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(() => {
       if (this.dashboard() && !this.busy()) this.restore();
     });
@@ -237,7 +243,7 @@ export class Admin implements OnDestroy {
         const connecting = !this.dashboard();
         if (connecting) {
           this.message.set('');
-          sessionToken = this.token;
+          sessionToken = session() ? '' : this.token;
           clearTimeout(expiry);
           expiry = setTimeout(() => { sessionToken = ''; }, 15 * 60_000);
         }

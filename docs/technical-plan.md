@@ -216,7 +216,7 @@ Keep published search response fields and routes stable. See the [current reques
 | GET | /health/live | Process status |
 | GET | /health/ready | Search readiness and dependency health |
 
-Protect administrative operations, enforce input and job limits, and sanitise extracted content and highlighted snippets. Stream progress through polling initially; add SSE only if needed. GhostSearch routes and response shapes are not supported.
+[Require operator access](features/access-control.md) for administration and optionally require sign-in for search. Keep account roles in deployment configuration and revoke sessions on restart. Protect administrative operations, enforce input and job limits, and sanitise extracted content and highlighted snippets. Stream progress through polling initially; add SSE only if needed. GhostSearch routes and response shapes are not supported.
 
 ## 9. Initial operating settings
 

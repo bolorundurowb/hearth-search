@@ -4,12 +4,14 @@ The API serves the [Angular client](web-frontend.md) and JSON on the same origin
 
 ## Requests
 
+[Access control](access-control.md) applies to the search APIs below. Private instances require a session or administrator bearer token.
+
 | Route | Behaviour |
 | --- | --- |
 | GET /api/settings | Enabled engines, gateway host, query length limit, instance SafeSearch default (`defaultSafeSearch`), source link and feature flags. No credentials. |
 | GET /api/search?q=bread | Web search. Optional `type=web\|images\|videos`, `page=1` to 100 for web, `safeSearch` (the instance `defaultSafeSearch` applies when omitted), `language` and `mode=local\|live\|blended`. Media uses page 1. Invalid input returns 400. |
 | GET /api/autocomplete?q=br | Local suggestions as a JSON array. Accepts `safeSearch`, with the same instance default when omitted. No personalised history is collected. |
-| GET /api/index/status | Public index generation, checkpoint, pending changes, failures and rebuild progress. |
+| GET /api/index/status | Index generation, checkpoint, pending changes, failures and rebuild progress. |
 | POST /api/click | Disabled (404) unless `Browser__ClickMetrics=true`. Accepts `{"rank":1}` for ranks 1–1000. The metric counts top-three and other clicks without URLs or query text. |
 | GET /health/live and /health/ready | [Host checks](solution-scaffold.md). |
 
@@ -23,15 +25,15 @@ For example, `GET /api/search?q=oven&type=web&domain=example.org&language=en&fro
 
 ## Result reports
 
-Configuring an admin token enables public `POST /api/reports`. The JSON object contains `url` (HTTP or HTTPS, maximum 2,048 characters without credentials, query or fragment), `category` (irrelevant, broken or unsafe) and an optional `comment` of up to 500 characters. The browser strips the query and fragment and omits credentials and search history. Paths and free text can still contain sensitive data. The API does not fetch reported pages.
+Configuring an operator or admin token enables `POST /api/reports`. The JSON object contains `url` (HTTP or HTTPS, maximum 2,048 characters without credentials, query or fragment), `category` (irrelevant, broken or unsafe) and an optional `comment` of up to 500 characters. The browser strips the query and fragment and omits credentials and search history. Paths and free text can still contain sensitive data. The API does not fetch reported pages.
 
 The application accepts bodies up to 8 KiB and limits the instance to ten attempts per fixed minute and 200 retained reports. Success returns 204. Invalid requests return 400, oversized bodies 413 and exhausted capacity 429. A busy client can consume the shared allowance. Apply additional per-client limits at the reverse proxy on public deployments.
 
-With the administrator bearer token, use `GET /api/reports`, `POST /api/reports/{id}/resolve` and `DELETE /api/reports/{id}`. Resolution keeps a record for review. Deletion removes it immediately from the live database. Both open and resolved reports expire 30 days after submission. Cleanup runs hourly while the service runs and before each store operation, including the first review after downtime. Manage backup retention separately.
+With operator access, use `GET /api/reports`, `POST /api/reports/{id}/resolve` and `DELETE /api/reports/{id}`. Resolution keeps a record for review. Deletion removes it immediately from the live database. Both open and resolved reports expire 30 days after submission. Cleanup runs hourly while the service runs and before each store operation, including the first review after downtime. Manage backup retention separately.
 
 ## Administration
 
-Set `Browser__AdminToken` from a secret store to a high-entropy token of at least 32 characters. Use HTTPS and restrict access to trusted operators. Without this setting all administrative requests fail with 401. Enter the token in the administration view or send `Authorization: Bearer <token>`. The browser tab holds it in memory for up to 15 minutes after connecting so that you can return to administration. Reloading or disconnecting clears it.
+Set `Browser__AdminToken` from a secret store to a high-entropy token of at least 32 characters. Use HTTPS and restrict access to trusted operators. Named operators can instead [sign in](access-control.md) without an administrator token. Enter the token in the administration view or send `Authorization: Bearer <token>`. The browser tab holds it in memory for up to 15 minutes after connecting so that you can return to administration. Reloading or disconnecting clears it.
 
 - POST `/api/crawl` with `{"seed":"https://example.org/","maximumPages":100,"maximumDepth":3}`. The API validates the destination and limits (1 page to `Crawling:MaximumPageBudget`, and 0–20 levels) and returns 202 with the job and its location. By default the job stays on the seed host. Set `"allowExternal": true` to follow eligible public links onto other hosts. Omitted limits use the [default budget](crawl-administration.md#crawl-budget) for the scope. `seeds` may add more starting URLs. Fetch-time destination and robots checks still apply.
 - The crawl endpoint also accepts a repeat interval, subdomain scope, excluded paths and a first visit time. See [crawl administration](crawl-administration.md#api) for these fields and for the job list, progress, preview, schedule, pause and resume endpoints.

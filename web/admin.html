@@ -1,6 +1,6 @@
 <div class="top">
   <a routerLink="/"><img src="/icon.png" alt="" /> Hearth<span>Search</span></a>
-  @if (dashboard()) { <button (click)="canLeave() && disconnect()">{{ t('Disconnect') }}</button> }
+  @if (dashboard() && !session()) { <button (click)="canLeave() && disconnect()">{{ t('Disconnect') }}</button> }
 </div>
 <h1>{{ t('Administration') }}</h1>
 @if (message() && view !== 'Add site' && view !== 'Edit schedule') { <p role="status" class="notice-box">{{ t(message()) }}</p> }
@@ -343,9 +343,14 @@
   }
   </div></div>
 } @else {
+  @if (session()) {
+    @if (session()?.role === 'search-only') { <p role="alert">{{ t('Administration requires an operator account.') }}</p> }
+  } @else {
   <section class="login">
     <h2>{{ t('Connect to this instance') }}</h2>
-    @if (configured() === false) { <p>{{ t('Set') }} <code>Browser__AdminToken</code> {{ t('to a random secret of at least 32 characters outside version control. Restart the service and connect over HTTPS.') }}</p> } @else {
+    @if (configured() === false) { <p>{{ t('Set') }} <code>Browser__AdminToken</code> {{ t('to a random secret of at least 32 characters outside version control. Restart the service and connect over HTTPS.') }}</p> }
+    @else if (!tokenAccess()) { <p>{{ t('Administration requires an operator account.') }}</p> }
+    @else {
     <form (ngSubmit)="refresh()" ngNativeValidate>
       <label>{{ t('Admin token') }}<input [type]="reveal ? 'text' : 'password'" autocomplete="off" name="token" required [(ngModel)]="token" /></label>
       <button type="button" (click)="reveal = !reveal">{{ t(reveal ? 'Hide token' : 'Show token') }}</button>
@@ -353,4 +358,5 @@
       <button class="go" [disabled]="loading()">{{ t('Connect') }}</button>
     </form> }
   </section>
+  }
 }

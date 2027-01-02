@@ -1,6 +1,6 @@
 import { Component, inject, signal, HostListener, ElementRef, viewChild } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { HttpClient, provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   ActivatedRoute,
   Router,
@@ -12,6 +12,7 @@ import {
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, of, switchMap, timer, Subject, takeUntil, startWith } from 'rxjs';
+import { authenticate, expired, session, Session } from './session';
 import { Landscape } from './landscape';
 
 import { FormsModule } from '@angular/forms';
@@ -63,6 +64,7 @@ interface Results {
   host: { '[class.results]': '!!term()' },
 })
 class Search {
+  readonly session = session;
   private stopSuggestions = new Subject<void>();
   private retry = new Subject<void>();
   private http = inject(HttpClient);
@@ -523,11 +525,77 @@ class Search {
   }
 }
 
-@Component({ selector: 'hearth-app', imports: [RouterOutlet], template: '<router-outlet />' })
-class App {}
+@Component({
+  selector: 'hearth-app',
+  imports: [RouterOutlet, FormsModule],
+  templateUrl: './access.html',
+})
+class App {
+  readonly t = t;
+  readonly session = session;
+  readonly expired = expired;
+  readonly access = signal<{ requireSignIn: boolean; accounts: boolean; source: string } | null>(null);
+  readonly error = signal('');
+  readonly busy = signal(false);
+  signingIn = false;
+  name = '';
+  key = '';
+  private http = inject(HttpClient);
+
+  constructor() {
+    this.load();
+  }
+
+  load() {
+    this.error.set('');
+    this.http.get<{ requireSignIn: boolean; accounts: boolean; source: string }>('/api/access').subscribe({
+      next: access => this.access.set(access),
+      error: () => this.error.set('Could not check access.'),
+    });
+  }
+
+  signIn() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    expired.set(false);
+    const credentials = { name: this.name.trim(), key: this.key };
+    this.key = '';
+    this.http.post<Session>('/api/session', credentials, { timeout: 10000 }).subscribe({
+      next: data => {
+        this.busy.set(false);
+        this.signingIn = false;
+        session.set(data);
+        setTimeout(() => {
+          if (session() === data) {
+            expired.set(true);
+            session.set(null);
+          }
+        }, 15 * 60_000);
+      },
+      error: error => {
+        this.busy.set(false);
+        this.error.set(error.status === 401 ? 'Check your account name and access key.' : 'Sign-in unavailable. Try again later.');
+      },
+    });
+  }
+
+  signOut() {
+    this.busy.set(true);
+    this.http.delete('/api/session', { timeout: 5000 }).subscribe({
+      next: () => location.reload(),
+      error: () => {
+        session.set(null);
+        this.busy.set(false);
+        this.signingIn = true;
+        this.error.set('Session cleared here. Server sign-out could not be confirmed.');
+      },
+    });
+  }
+}
 bootstrapApplication(App, {
   providers: [
-    provideHttpClient(),
+    provideHttpClient(withInterceptors([authenticate])),
     provideRouter(
       [
         { path: '', component: Search, pathMatch: 'full' },

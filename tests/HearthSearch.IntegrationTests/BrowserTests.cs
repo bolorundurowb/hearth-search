@@ -16,6 +16,81 @@ namespace HearthSearch.IntegrationTests;
 
 public sealed class BrowserTests
 {
+    private sealed class SessionClock : TimeProvider
+    {
+        public TimeSpan Offset { get; set; }
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Offset;
+    }
+
+    [Fact]
+    public async Task PrivateAccessChecksRolesExpiryRevocationAndRestart()
+    {
+        using var directory = new TemporaryDirectory();
+        var key = Guid.NewGuid().ToString("N");
+        var recovery = Guid.NewGuid().ToString("N");
+        var clock = new SessionClock();
+        var token = TestContext.Current.CancellationToken;
+        const string name = "Ada";
+        string original;
+        await using (var app = Build("operator"))
+        {
+            using var client = await Connect(app);
+            foreach (var path in new[] { "settings", "search?q=oven", "autocomplete?q=ov", "index/status", "crawl", "configuration", "reports" })
+                Ensure.Must((await client.GetAsync(path, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+            Ensure.Must((await client.PostAsJsonAsync("click", new { rank = 1 }, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+            Ensure.Must((await client.PostAsJsonAsync("session", new { name, key = "wrong" }, token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+            original = await SignIn(client);
+            Ensure.Must((await client.GetAsync("configuration", token)).StatusCode).Be(HttpStatusCode.OK);
+            Ensure.Must((await client.GetStringAsync("configuration", token)).Contains(key)).BeFalse();
+            await app.StopAsync(token);
+        }
+
+        await using var restarted = Build("search-only");
+        using var reader = await Connect(restarted);
+        reader.DefaultRequestHeaders.Authorization = new("Bearer", original);
+        Ensure.Must((await reader.GetAsync("configuration", token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+        await SignIn(reader);
+        Ensure.Must((await reader.GetAsync("search?q=oven", token)).StatusCode).Be(HttpStatusCode.OK);
+        Ensure.Must((await reader.GetAsync("configuration", token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        Ensure.Must((await reader.PostAsJsonAsync("index", new { action = "refresh" }, token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        var page = new { url = "https://example.org/", id = "example", version = 1 };
+        foreach (var path in new[] { "index/inspect", "index/remove" })
+            Ensure.Must((await reader.PostAsJsonAsync(path, page, token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        Ensure.Must((await reader.DeleteAsync("sessions/Ada", token)).StatusCode).Be(HttpStatusCode.Forbidden);
+        using var admin = new HttpClient { BaseAddress = reader.BaseAddress };
+        admin.DefaultRequestHeaders.Authorization = new("Bearer", recovery);
+        Ensure.Must((await admin.DeleteAsync("sessions/Ada", token)).StatusCode).Be(HttpStatusCode.NoContent);
+        Ensure.Must((await reader.GetAsync("settings", token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+        await SignIn(reader);
+        Ensure.Must((await reader.DeleteAsync("session", token)).StatusCode).Be(HttpStatusCode.NoContent);
+        Ensure.Must((await reader.GetAsync("index/status", token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+        await SignIn(reader);
+        clock.Offset = TimeSpan.FromMinutes(16);
+        Ensure.Must((await reader.GetAsync("search?q=test", token)).StatusCode).Be(HttpStatusCode.Unauthorized);
+        await restarted.StopAsync(token);
+
+        Microsoft.AspNetCore.Builder.WebApplication Build(string role) => Program.BuildApplication([
+            "--urls", "http://127.0.0.1:0", "--Browser:AdminToken", recovery, "--Browser:RequireSignIn", "true",
+            "--Browser:Users:0:Name", name, "--Browser:Users:0:Key", key, "--Browser:Users:0:Role", role,
+            "--Database:Path", Path.Combine(directory.Path, "app.db"), "--Indexing:Path", Path.Combine(directory.Path, "index")], clock);
+
+        async Task<HttpClient> Connect(Microsoft.AspNetCore.Builder.WebApplication app)
+        {
+            await app.StartAsync(token);
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.RequireSingle();
+            return new HttpClient { BaseAddress = new Uri(address + "/api/") };
+        }
+
+        async Task<string> SignIn(HttpClient client)
+        {
+            using var response = await client.PostAsJsonAsync("session", new { name, key }, token);
+            var data = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(token);
+            string session = data.GetProperty("token").GetString()!;
+            client.DefaultRequestHeaders.Authorization = new("Bearer", session);
+            return session;
+        }
+    }
+
     [Fact]
     public async Task HttpContractsValidateInputAndProtectWrites()
     {
