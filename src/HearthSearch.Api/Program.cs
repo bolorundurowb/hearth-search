@@ -106,6 +106,10 @@ public static class Program
         builder.Services.AddSingleton(services => new ReportStore(
             services.GetRequiredService<IOptions<DatabaseOptions>>().Value, services.GetRequiredService<TimeProvider>()));
         builder.Services.AddHostedService<ReportRetention>();
+        builder.Services.AddSingleton(services => new SearchAnalytics(
+            services.GetRequiredService<IOptions<DatabaseOptions>>().Value,
+            services.GetRequiredService<IOptions<BrowserOptions>>().Value, services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHostedService<AnalyticsWorker>();
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;

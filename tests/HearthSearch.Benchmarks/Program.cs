@@ -16,6 +16,12 @@ if (args is ["--quality"])
     return;
 }
 
+if (args is ["--analytics"])
+{
+    await AnalyticsBenchmark.RunAsync();
+    return;
+}
+
 if (args is ["--next-words"])
 {
     NextWordBenchmark.Run();
